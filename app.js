@@ -1696,7 +1696,7 @@ function drawSpending() {
       <div class="sub" style="margin:0">${t.posted ? fmtDate(localISO(new Date(t.posted))) : ""}${t.pending ? " · pending" : ""}
         ${inStore ? "" : " · " + sel("data-recat", key, SPEND_ALL.map((c) => `<option ${c === spendCategory(t, ctx) ? "selected" : ""}>${c}</option>`).join(""))}
         ${inStore || Number(t.amount) > 0 ? sel("data-tuse", t.account_id + "|" + t.id, useOptions(u.src === "charge" ? useVal(u) : "", storeUse)) : ""}
-        ${(() => { const rc = (ctx.tags[t.account_id + "|" + t.id]?.receipt_paths || []).length; return Number(t.amount) < 0 && (u.kind === "business" || rc) ? `<a href="#" class="hlink" data-rcpt="${esc(t.account_id + "|" + t.id)}" style="white-space:nowrap">📎 ${rc ? rc + " receipt" + (rc > 1 ? "s" : "") : "Add receipt"}</a>` : ""; })()}</div></div>
+        ${(() => { const rc = (ctx.tags[t.account_id + "|" + t.id]?.receipt_paths || []).length; return Number(t.amount) < 0 ? `<a href="#" class="hlink" data-rcpt="${esc(t.account_id + "|" + t.id)}" style="white-space:nowrap">📎 ${rc ? rc + " receipt" + (rc > 1 ? "s" : "") : "Add receipt"}</a>` : ""; })()}</div></div>
       <div class="amt" style="${Number(t.amount) > 0 ? "color:var(--paid)" : ""}">${Number(t.amount) > 0 ? "+" : "-"}${money(Math.abs(t.amount))}</div></div>`;
   };
   // inside an open category: one block per store with its remembered settings
