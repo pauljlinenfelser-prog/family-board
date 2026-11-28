@@ -142,9 +142,9 @@ $("setpwForm").addEventListener("submit", async (e) => {
 });
 
 // ---------- tabs ----------
-document.querySelectorAll("nav button").forEach((b) =>
+document.querySelectorAll("nav button[data-tab]").forEach((b) =>
   b.addEventListener("click", () => {
-    document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("on", x === b));
+    document.querySelectorAll("nav button[data-tab]").forEach((x) => x.classList.toggle("on", x === b));
     ["board", "bills", "notes", "me"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
     if (b.dataset.tab === "board") loadBoard();
     if (b.dataset.tab === "notes") loadNotes();
@@ -152,6 +152,19 @@ document.querySelectorAll("nav button").forEach((b) =>
   })
 );
 $("me").addEventListener("click", () => document.querySelector('nav button[data-tab="me"]').click());
+$("navReceipt").addEventListener("click", () => receiptPicker.click());   // P60
+// P59: keep the menu bar in sight - phone browsers can cover a bottom bar with their own toolbar until you scroll.
+// Lift it by the hidden part of the screen (but not above the keyboard while typing).
+function placeNav() {
+  const vv = window.visualViewport, nav = document.querySelector("nav");
+  if (!vv || !nav) return;
+  const gap = Math.round(window.innerHeight - vv.height - vv.offsetTop);
+  nav.style.bottom = gap > 0 && gap < 140 ? gap + "px" : "0px";
+}
+window.visualViewport?.addEventListener("resize", placeNav);
+window.visualViewport?.addEventListener("scroll", placeNav);
+window.addEventListener("load", placeNav);
+placeNav();
 
 // ---------- board ----------
 async function loadBoard() {
@@ -255,6 +268,7 @@ async function loadBoard() {
   }
   html += weekStrip(events.data || [], open, today);
 
+  html += `<div id="rcNudge"></div>`;   // P60: receipts waiting
   html += `<div class="card row" data-allph="1" style="cursor:pointer;margin-top:14px;padding:12px 14px">
       <div class="dicon" style="width:46px;height:46px;border-radius:23px;background:rgba(255,255,255,.08);display:flex;align-items:center;justify-content:center;font-size:22px">📷</div>
       <div class="grow"><div style="font-weight:700">Photo album</div><div class="sub" style="margin:0" id="homePhotos">Family photos</div></div>
@@ -266,6 +280,7 @@ async function loadBoard() {
   fillHomePhotos();
   fillBankBox().catch(() => {});
   fillBankSuggestions().catch(() => {});
+  fillReceiptNudge().catch(() => {});
 }
 
 // ---- wallet cards (P12) ----
@@ -1445,9 +1460,13 @@ function useOptions(cur, withStore) {
 const useVal = (u) => u?.kind === "business" && !u.business_id ? "" : u?.kind === "business" && u.business_id ? "biz:" + u.business_id : u?.kind === "personal" ? "personal" : "";
 let spendState = { month: 0, open: null, q: "" };
 async function openSpending(month) {
-  spendState = { month: month ?? 0, open: null, q: "", store: null, who: spendState.who || "me" };
   $("tab-board").innerHTML = `<h2>Spending</h2><div class="sub">Loading…</div>`;
   window.scrollTo(0, 0);
+  await loadSpendData(month);
+  drawSpending();
+}
+async function loadSpendData(month) {   // P60: also used by the receipt pages
+  spendState = { month: month ?? 0, open: null, q: "", store: null, who: spendState.who || "me" };
   const now = new Date();
   const from = localISO(new Date(now.getFullYear(), now.getMonth() - 3, 1));
   const [{ data: accts }, { data: txs }, { data: bills }, { data: rec }, { data: rules }, { data: budgets }, { data: biz }, { data: tags }] = await Promise.all([
@@ -1476,7 +1495,6 @@ async function openSpending(month) {
   spendState.biz = biz || [];
   spendState.budgets = Object.fromEntries((budgets || []).map((b) => [b.category, Number(b.amount)]));
   spendState.allTxs = (txs || []).filter((t) => ok.has(t.account_id));
-  drawSpending();
 }
 // ✓ Monthly: the Bills (or Subscriptions) budget = the latest charge of every checked store in it
 function autoBudget(cat) {
@@ -1730,7 +1748,7 @@ function drawSpending() {
     ${st.allTxs.length && !st.txs.length ? `<div class="sub">No bank accounts for this person that you can see.</div>` : ""}
     ${!myBudgets ? `<div class="sub" style="margin:6px 0 0">Budgets are each person's own, so they show only on your own money.</div>` : ""}
     ${(() => { const w = wantStores(); const t = w.list.reduce((a, x) => a + x.avg, 0); return w.months && t > 0 ? `<a href="#" id="spCut" class="card row" style="display:flex;padding:10px 14px;margin-top:10px;text-decoration:none;color:inherit"><div class="grow"><b>What could I cut?</b><div class="sub" style="margin:0">Wants: about ${money(t)} a month</div></div><span class="hlink">›</span></a>` : ""; })()}
-    <div class="sub" style="margin:8px 0 0">${myBudgets ? `<a href="#" id="spSug" class="hlink">Suggest my budgets</a> · ` : ""}<a href="#" id="spBiz" class="hlink">My businesses</a> · <a href="#" id="spTax" class="hlink">Tax report ›</a></div>
+    <div class="sub" style="margin:8px 0 0">${myBudgets ? `<a href="#" id="spSug" class="hlink">Suggest my budgets</a> · ` : ""}<a href="#" id="spBiz" class="hlink">My businesses</a> · <a href="#" id="spRc" class="hlink">Receipts</a> · <a href="#" id="spTax" class="hlink">Tax report ›</a></div>
     <input id="spendQ" placeholder="Search: Meijer, gas, Amazon…" value="${esc(st.q)}" autocomplete="off" style="margin:10px 0">
     <div id="spendSearch"></div><div id="spendCats">`;
   h += spentCats.map((c) => {
@@ -1753,6 +1771,7 @@ function drawSpending() {
   tb.querySelector("[data-back]").addEventListener("click", loadBoard);
   $("spBiz").addEventListener("click", (e) => { e.preventDefault(); openBusinesses(); });
   $("spTax").addEventListener("click", (e) => { e.preventDefault(); openTaxReport(); });
+  $("spRc").addEventListener("click", (e) => { e.preventDefault(); openReceiptInbox(); });
   $("spSug")?.addEventListener("click", (e) => { e.preventDefault(); openSuggestBudgets(); });
   $("spCut")?.addEventListener("click", (e) => { e.preventDefault(); openCut(); });
   tb.querySelectorAll("[data-who]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); st.who = a.dataset.who; st.open = null; st.store = null; drawSpending(); }));
@@ -2079,6 +2098,231 @@ function openBusinesses() {
     for (const r of Object.values(st.ctx.rules)) if (r.business_id === b.id) { r.kind = null; r.business_id = null; r.tax_category = null; }
     openBusinesses();
   }));
+}
+// ---------- P60: the 🧾+ receipt button (middle of the menu bar) + receipt inbox ----------
+// A photo is saved right away (receipt_inbox, private bucket "receipts"), then matched to a bank charge:
+// same amount (to the cent) from 3 days before to 10 days after the receipt date. Not in the bank yet = it waits
+// and the app keeps looking; Paid cash = a 'cash' charge for the tax report.
+const receiptPicker = Object.assign(document.createElement("input"), { type: "file", accept: "image/*,application/pdf" });
+receiptPicker.addEventListener("change", () => { const f = receiptPicker.files[0]; receiptPicker.value = ""; if (f) newReceipt(f); });
+function showBoardTab() {
+  document.querySelectorAll("nav button[data-tab]").forEach((x) => x.classList.toggle("on", x.dataset.tab === "board"));
+  ["board", "bills", "notes", "me"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== "board"));
+}
+async function ensureSpendData() { if (!spendState.ctx) await loadSpendData(0); }
+async function newReceipt(file) {
+  showBoardTab();
+  $("tab-board").innerHTML = `<h2>New receipt</h2><div class="sub">Saving the photo…</div>`;
+  window.scrollTo(0, 0);
+  try {
+    const isPdf = file.type === "application/pdf";
+    if (isPdf && file.size > 10 * 1048576) throw new Error("PDF is over 10 MB");
+    const body = isPdf ? file : await scaledJpeg(file, 2000);
+    const path = `${me.id}/r_${Date.now()}.${isPdf ? "pdf" : "jpg"}`;
+    const up = await db.storage.from("receipts").upload(path, body, { contentType: isPdf ? "application/pdf" : "image/jpeg" });
+    if (up.error) throw up.error;
+    const { data, error } = await db.from("receipt_inbox").insert({ path, receipt_date: localISO(new Date()) }).select("*").single();
+    if (error) throw error;
+    await ensureSpendData();
+    openReceiptForm(data, isPdf ? null : URL.createObjectURL(body));
+  } catch (err) {
+    $("tab-board").innerHTML = `<h2>New receipt</h2><div class="err">Couldn't save it: ${esc(err.message || String(err))}</div><button class="btn ghost" id="rcfBack">Back</button>`;
+    $("rcfBack").addEventListener("click", loadBoard);
+  }
+}
+// charges that could be this receipt: mine (or my partner's / joint) accounts, money out, near the date
+function receiptCandidates(total, day) {
+  const st = spendState, ctx = st.ctx, mine = new Set([me.id, ctx.partner].filter(Boolean));
+  const base = new Date((day || localISO(new Date())) + "T12:00:00").getTime();
+  const taken = new Set(st.inbox?.filter((r) => r.status === "matched").map((r) => r.account_id + "|" + r.tx_id) || []);
+  const list = st.allTxs.filter((t) => {
+    const a = ctx.accts[t.account_id] || {};
+    if (!(mine.has(a.owner_id) || mine.has(a.co_owner_id)) || Number(t.amount) >= 0) return false;
+    const dd = (new Date(t.posted).getTime() - base) / 86400000;
+    return dd >= -3 && dd <= 10;
+  });
+  const exact = total > 0 ? list.filter((t) => Math.abs(-Number(t.amount) - total) < 0.005) : [];
+  const near = (t) => Math.abs(new Date(t.posted).getTime() - base);
+  return { exact: exact.sort((a, b) => near(a) - near(b)), others: list.filter((t) => !exact.includes(t)).sort((a, b) => near(a) - near(b)).slice(0, 12), taken };
+}
+let rcForm = null;
+async function openReceiptForm(rec, localUrl) {
+  await ensureSpendData();
+  rcForm = { rec, pick: rec.status === "matched" ? rec.account_id + "|" + rec.tx_id : rec.status === "cash" ? "cash" : null, img: localUrl, auto: rec.status === "waiting" };
+  if (!rcForm.img && !/\.pdf$/i.test(rec.path)) {
+    const { data } = await db.storage.from("receipts").createSignedUrl(rec.path, 3600);
+    rcForm.img = data?.signedUrl || null;
+  }
+  drawReceiptForm();
+  window.scrollTo(0, 0);
+}
+function drawReceiptForm() {
+  const f = rcForm, r = f.rec, st = spendState;
+  const total = parseFloat(String(r.total ?? "").replace(/[$,]/g, "")) || 0;
+  const c = receiptCandidates(total, r.receipt_date);
+  if (f.auto && !f.pick && c.exact.length === 1) f.pick = c.exact[0].account_id + "|" + c.exact[0].id;   // one exact match: pick it
+  const u = r.kind === "business" && r.business_id ? "biz:" + r.business_id : r.kind === "personal" ? "personal" : "";
+  const b = r.kind === "business" ? st.biz.find((x) => x.id === r.business_id) : null;
+  const opt = (val, inner, extra = "") => `<label class="row" style="padding:7px 0;border-top:1px solid rgba(255,255,255,.06);gap:10px;cursor:pointer">
+      <input type="radio" name="rcPick" value="${esc(val)}" ${(f.pick || "") === val ? "checked" : ""} style="width:auto;min-height:0;margin:0">${inner}${extra}</label>`;
+  const txOpt = (t, tag) => opt(t.account_id + "|" + t.id, `<div class="grow"><div style="font-weight:600">${esc(t.payee || t.description || "—")}${tag || ""}</div>
+      <div class="sub" style="margin:0">${fmtDate(localISO(new Date(t.posted)))} · ${esc(acctName(t.account_id))}${c.taken.has(t.account_id + "|" + t.id) ? " · already has a receipt" : ""}</div></div><div class="amt">${money(-t.amount)}</div>`);
+  $("tab-board").innerHTML = `<h2>${r.status === "waiting" && !r.store && !r.total ? "New receipt" : "Receipt"}</h2>
+    ${f.img ? `<img src="${esc(f.img)}" alt="receipt" style="width:100%;max-height:280px;object-fit:contain;border-radius:10px;background:#000">` : `<div class="card sub">📄 PDF receipt saved</div>`}
+    <div class="sub" style="margin:8px 0 0;color:var(--paid)">✓ Saved. Fill in what you can - the total is what finds the bank charge.</div>
+    <label class="sub" style="display:block;margin-top:10px">Total paid ($)</label><input id="rfTotal" inputmode="decimal" value="${r.total ?? ""}" placeholder="42.18">
+    <div class="row" style="gap:8px"><div class="grow"><label class="sub" style="display:block;margin-top:10px">Date on the receipt</label><input type="date" id="rfDate" value="${r.receipt_date || ""}"></div>
+      <div class="grow"><label class="sub" style="display:block;margin-top:10px">Store</label><input id="rfStore" maxlength="120" value="${esc(r.store || "")}" placeholder="Meijer"></div></div>
+    <label class="sub" style="display:block;margin-top:10px">Personal or business?</label>
+    <select id="rfUse">${useOptions(u)}</select>
+    ${b ? `<select id="rfTax" style="margin-top:6px"><option value="">Tax category?</option>${(b.tax_cats || []).map((x) => `<option ${x === r.tax_category ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>` : ""}
+    <label class="sub" style="display:block;margin-top:10px">Note for your accountant (optional)</label><input id="rfNote" maxlength="300" value="${esc(r.note || "")}">
+    <h3 style="margin-top:18px">Which bank charge is it?</h3>
+    <div class="card" style="padding:4px 14px">
+      ${c.exact.map((t) => txOpt(t, ` <span class="ptag" style="background:rgba(127,224,138,.18);color:#8FE39A">same amount</span>`)).join("")}
+      ${opt("", `<div class="grow"><div style="font-weight:600">Not in the bank yet</div><div class="sub" style="margin:0">Keep it waiting - the app looks again when new bank charges come in</div></div>`)}
+      ${opt("cash", `<div class="grow"><div style="font-weight:600">Paid cash / not a linked bank</div><div class="sub" style="margin:0">Counts as its own charge (needs the total)</div></div>`)}
+      ${c.others.length ? `<details style="padding:6px 0"><summary class="sub" style="cursor:pointer">Other charges around that date (${c.others.length})</summary>${c.others.map((t) => txOpt(t)).join("")}</details>` : ""}
+    </div>
+    <button class="btn" id="rfSave">Save receipt</button>
+    <button class="btn ghost" id="rfList">All receipts</button>
+    <a href="#" class="hlink" id="rfDel" style="color:var(--red);display:block;text-align:center;margin-top:10px">Delete this receipt</a>
+    <div class="err" id="rfErr"></div>`;
+  const keep = () => {   // keep typed values when the list redraws
+    r.total = $("rfTotal").value.trim() === "" ? null : (parseFloat($("rfTotal").value.replace(/[$,]/g, "")) || null);
+    r.receipt_date = $("rfDate").value || null; r.store = $("rfStore").value.trim() || null; r.note = $("rfNote").value.trim() || null;
+    if ($("rfTax")) r.tax_category = $("rfTax").value || null;
+    const sel = document.querySelector('input[name="rcPick"]:checked'); f.pick = sel ? sel.value : f.pick;
+  };
+  const redraw = () => { keep(); f.auto = true; if (f.pick && f.pick !== "cash") f.pick = null; const y = window.scrollY; drawReceiptForm(); window.scrollTo(0, y); };
+  $("rfTotal").addEventListener("change", redraw);
+  $("rfDate").addEventListener("change", redraw);
+  $("rfUse").addEventListener("change", async () => {
+    keep();
+    const fields = await pickUse($("rfUse").value, null);
+    if (fields) { r.kind = fields.kind; r.business_id = fields.business_id; r.tax_category = fields.tax_category; }
+    drawReceiptForm();
+  });
+  document.querySelectorAll('input[name="rcPick"]').forEach((x) => x.addEventListener("change", () => { f.pick = x.value; f.auto = false; }));
+  $("rfList").addEventListener("click", () => openReceiptInbox());
+  $("rfDel").addEventListener("click", async (e) => {
+    e.preventDefault();
+    if (!confirm("Delete this receipt photo? (If it was attached to a charge it comes off that charge too.)")) return;
+    await detachReceipt(r);
+    await db.storage.from("receipts").remove([r.path]);
+    const { error } = await db.from("receipt_inbox").delete().eq("id", r.id);
+    if (error) return ($("rfErr").textContent = "Couldn't delete: " + error.message);
+    openReceiptInbox();
+  });
+  $("rfSave").addEventListener("click", async () => {
+    keep();
+    $("rfSave").disabled = true;
+    const err = await saveReceipt(r, f.pick);
+    if (err) { $("rfSave").disabled = false; return ($("rfErr").textContent = err); }
+    openReceiptInbox(r.id);
+  });
+}
+// take the photo off the charge it was attached to (before re-filing or deleting)
+async function detachReceipt(r) {
+  const tags = spendState.ctx?.tags || {};
+  if (r.status === "matched" || r.status === "cash") {
+    const id = r.account_id + "|" + r.tx_id, g = tags[id];
+    if (r.status === "cash") { await db.from("bank_tx_tags").delete().eq("account_id", "cash").eq("tx_id", r.tx_id); delete tags[id]; return; }
+    if (g) {
+      const paths = (g.receipt_paths || []).filter((p) => p !== r.path);
+      await db.from("bank_tx_tags").update({ set_by: me.id, receipt_paths: paths, updated_at: new Date().toISOString() }).eq("account_id", r.account_id).eq("tx_id", r.tx_id);
+      g.receipt_paths = paths;
+    }
+  }
+}
+async function saveReceipt(r, pick) {
+  const st = spendState, tags = st.ctx.tags;
+  if (pick === "cash" && !(Number(r.total) > 0)) return "Type the total first (a cash receipt needs an amount).";
+  const was = r.status === "matched" ? r.account_id + "|" + r.tx_id : r.status === "cash" ? "cash" : "";
+  if (was !== (pick || "") || r.status === "cash") await detachReceipt(r);
+  const use = r.kind ? { kind: r.kind, business_id: r.business_id || null, tax_category: r.tax_category || null } : {};
+  let status = "waiting", account_id = null, tx_id = null;
+  if (pick === "cash") {
+    tx_id = r.status === "cash" ? r.tx_id : crypto.randomUUID();
+    const row = { account_id: "cash", tx_id, set_by: me.id, kind: r.kind || "personal", business_id: r.business_id || null, tax_category: r.tax_category || null,
+      posted: new Date((r.receipt_date || localISO(new Date())) + "T12:00:00").toISOString(), amount: -Math.abs(Number(r.total)), payee: r.store || "Cash receipt",
+      note: r.note, receipt_paths: [r.path], updated_at: new Date().toISOString() };
+    const { error } = await db.from("bank_tx_tags").upsert(row, { onConflict: "account_id,tx_id" });
+    if (error) return "Couldn't save: " + error.message;
+    tags["cash|" + tx_id] = row; status = "cash"; account_id = "cash";
+  } else if (pick) {
+    [account_id, tx_id] = pick.split("|");
+    const t = st.allTxs.find((x) => x.account_id === account_id && x.id === tx_id);
+    const g = tags[pick];
+    const paths = [...new Set([...(g?.receipt_paths || []), r.path])];
+    // the charge takes the receipt's Personal/Business choice only if the charge has none of its own yet
+    const extra = !g?.kind && r.kind ? use : {};
+    const res = g
+      ? await db.from("bank_tx_tags").update({ set_by: me.id, receipt_paths: paths, ...extra, ...(r.note && !g.note ? { note: r.note } : {}), updated_at: new Date().toISOString() }).eq("account_id", account_id).eq("tx_id", tx_id)
+      : await db.from("bank_tx_tags").insert({ account_id, tx_id, set_by: me.id, kind: null, ...extra, note: r.note, receipt_paths: paths, posted: t?.posted, amount: t?.amount, payee: t?.payee || t?.description });
+    if (res.error) return "Couldn't attach it: " + res.error.message;
+    tags[pick] = { ...(g || { account_id, tx_id, kind: null, posted: t?.posted, amount: t?.amount, payee: t?.payee || t?.description }), ...extra, receipt_paths: paths };
+    status = "matched";
+  }
+  const { error } = await db.from("receipt_inbox").update({ store: r.store, total: r.total, receipt_date: r.receipt_date, kind: r.kind || null, business_id: r.business_id || null,
+    tax_category: r.tax_category || null, note: r.note, status, account_id, tx_id }).eq("id", r.id);
+  if (error) return "Couldn't save: " + error.message;
+  Object.assign(r, { status, account_id, tx_id });
+  return null;
+}
+// all receipts: waiting ones first (with any bank charge that now matches), then the latest filed ones
+async function openReceiptInbox(justSaved) {
+  showBoardTab();
+  $("tab-board").innerHTML = `<h2>Receipts</h2><div class="sub">Loading…</div>`;
+  await ensureSpendData();
+  const { data, error } = await db.from("receipt_inbox").select("*").order("created_at", { ascending: false }).limit(200);
+  if (error) { $("tab-board").innerHTML = `<h2>Receipts</h2><div class="err">${esc(error.message)}</div>`; return; }
+  const st = spendState; st.inbox = data || [];
+  const waiting = st.inbox.filter((r) => r.status === "waiting"), filed = st.inbox.filter((r) => r.status !== "waiting").slice(0, 30);
+  const { data: urls } = st.inbox.length ? await db.storage.from("receipts").createSignedUrls(st.inbox.filter((r) => !/\.pdf$/i.test(r.path)).map((r) => r.path), 3600) : { data: [] };
+  const url = Object.fromEntries((urls || []).map((u) => [u.path, u.signedUrl]));
+  const thumb = (r) => url[r.path] ? `<img src="${esc(url[r.path])}" alt="" style="width:48px;height:60px;object-fit:cover;border-radius:6px;background:#000">` : `<div style="width:48px;height:60px;border-radius:6px;background:rgba(255,255,255,.08);display:flex;align-items:center;justify-content:center">📄</div>`;
+  const who = (r) => r.owner_id !== me.id ? ` · ${esc(people[r.owner_id]?.display_name ?? "")}` : "";
+  const label = (r) => `${esc(r.store || "Receipt")}${r.total ? " · " + money(r.total) : ""}`;
+  const row = (r, right) => `<div class="card row" data-rcid="${r.id}" style="cursor:pointer;gap:12px;padding:10px 12px;${r.id === justSaved ? "border:1px solid var(--accent)" : ""}">${thumb(r)}
+      <div class="grow"><div style="font-weight:600">${label(r)}</div><div class="sub" style="margin:0">${r.receipt_date ? fmtDate(r.receipt_date) : ""}${who(r)}${r.kind === "business" ? " · " + esc(bizName(r.business_id)) : ""}</div>${right || ""}</div></div>`;
+  const found = (r) => { const c = receiptCandidates(Number(r.total) || 0, r.receipt_date); return r.total && c.exact.length ? c.exact.filter((t) => !c.taken.has(t.account_id + "|" + t.id)) : []; };
+  $("tab-board").innerHTML = `<h2 class="row" style="justify-content:space-between">Receipts <a href="#" class="hlink" id="riAdd">+ Add</a></h2>
+    ${justSaved ? `<div class="sub" style="color:var(--paid)">✓ Saved.</div>` : ""}
+    <h3>Waiting for the bank (${waiting.length})</h3>
+    ${waiting.map((r) => { const m = found(r); return row(r, m.length ? `<div style="margin-top:6px"><button class="btn" data-rimatch="${r.id}" data-tx="${esc(m[0].account_id + "|" + m[0].id)}" style="padding:6px 10px;min-height:0;font-size:13px;width:auto">✓ Found it: ${esc(m[0].payee || m[0].description || "")} ${fmtDate(localISO(new Date(m[0].posted)))} - attach</button></div>` : `<div class="sub" style="margin:2px 0 0">${r.total ? "No matching bank charge yet" : "Add the total so the app can find the bank charge"}</div>`); }).join("") || `<div class="card sub">None - every receipt is filed.</div>`}
+    <h3 style="margin-top:16px">Filed</h3>
+    ${filed.map((r) => row(r, `<div class="sub" style="margin:2px 0 0">${r.status === "cash" ? "Cash / other" : "✓ on the bank charge"}</div>`)).join("") || `<div class="card sub">Nothing filed yet.</div>`}
+    <div class="sub">Tap the 🧾 button at the bottom any time to add one. Receipts are private (you${st.ctx.partner ? " and " + esc(people[st.ctx.partner]?.display_name ?? "your partner") : ""}).</div>
+    <button class="btn ghost" id="riBack">Home</button><div class="err" id="riErr"></div>`;
+  window.scrollTo(0, 0);
+  const tb = $("tab-board");
+  $("riBack").addEventListener("click", loadBoard);
+  $("riAdd").addEventListener("click", (e) => { e.preventDefault(); receiptPicker.click(); });
+  tb.querySelectorAll("[data-rcid]").forEach((el) => el.addEventListener("click", (e) => {
+    if (e.target.closest("[data-rimatch]")) return;
+    const r = st.inbox.find((x) => x.id === el.dataset.rcid);
+    openReceiptForm(r, null);
+  }));
+  tb.querySelectorAll("[data-rimatch]").forEach((bt) => bt.addEventListener("click", async (e) => {
+    e.stopPropagation(); bt.disabled = true;
+    const r = st.inbox.find((x) => x.id === bt.dataset.rimatch);
+    const err = await saveReceipt(r, bt.dataset.tx);
+    if (err) { bt.disabled = false; return ($("riErr").textContent = err); }
+    openReceiptInbox(r.id);
+  }));
+}
+// Home: a small card when receipts are waiting (and say so when one found its bank charge)
+async function fillReceiptNudge() {
+  const el = $("rcNudge");
+  if (!el) return;
+  const { data } = await db.from("receipt_inbox").select("id,total").eq("status", "waiting").limit(50);
+  if (!data?.length || !$("rcNudge")) return;
+  $("rcNudge").innerHTML = `<div class="card row" id="rcNudgeCard" style="cursor:pointer;margin-top:14px;padding:12px 14px">
+      <div style="width:46px;height:46px;border-radius:23px;background:rgba(127,168,249,.15);display:flex;align-items:center;justify-content:center;font-size:22px">🧾</div>
+      <div class="grow"><div style="font-weight:700">${data.length} receipt${data.length > 1 ? "s" : ""} waiting</div><div class="sub" style="margin:0">Tap to match ${data.length > 1 ? "them" : "it"} to the bank charge</div></div>
+      <span style="font-size:24px;color:#8A919E">›</span></div>`;
+  $("rcNudgeCard").addEventListener("click", () => openReceiptInbox());
 }
 // P44: all my visible accounts on one page; tap one for its transactions
 function openBankList(data) {
