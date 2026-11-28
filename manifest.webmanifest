@@ -1,6 +1,6 @@
 {
-  "name": "Family Board",
-  "short_name": "Family Board",
+  "name": "Family Billboard",
+  "short_name": "Family Billboard",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

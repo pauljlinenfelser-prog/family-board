@@ -77,7 +77,7 @@ async function start(user) {
 // ---------- P49: the board's name (shown on the TVs and at the top here; the admin changes it) ----------
 async function paintBoardName() {
   const { data } = await db.from("settings").select("value").eq("key", "board_name").maybeSingle();
-  const name = typeof data?.value === "string" && data.value.trim() ? data.value.trim() : "Raines Family Board";
+  const name = typeof data?.value === "string" && data.value.trim() ? data.value.trim() : "Family Billboard";
   document.title = name;
   $("today").textContent = name + " · " + new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
   if ($("boardName")) $("boardName").value = name;
@@ -865,7 +865,7 @@ function openHelp(b) {
   const refresh = () => {
     const amt = parseFloat(String($("helpAmt")?.value || "").replace(/[$,]/g, "")) || 0;
     if ($("helpCash")) { $("helpCash").href = cashAppLink(amt, admin) || "#"; $("helpCash").textContent = `Send ${money(amt)} with Cash App`; }
-    if ($("helpText")) $("helpText").href = smsLink(admin.phone, `Hey ${admin.display_name}, I saw ${b.name} on the Family Board (${money(b.amount)}). I can help with ${money(amt)} — sending it now.`);
+    if ($("helpText")) $("helpText").href = smsLink(admin.phone, `Hey ${admin.display_name}, I saw ${b.name} on the Family Billboard (${money(b.amount)}). I can help with ${money(amt)} — sending it now.`);
   };
   $("helpAmt")?.addEventListener("input", refresh);
   refresh();
@@ -1365,18 +1365,33 @@ async function fillBankSuggestions() {
 }
 
 // ---------- spending totals (P43): this month / last month by category, search, budgets ----------
+// P52: per store (remembered): category, Must have / Need / Want, Personal or Business (which person's business
+// + tax category), ✓ Monthly on Bills/Subscriptions stores (sets that budget). One charge can differ from its store.
 const SPEND_CATS = [
   ["Groceries", /\b(meijer|kroger|aldi|family fare|spartan|save a lot|gordon food|walmart grocery|sam'?s club|sam s club|costco|food ?lion|grocery|supermarket|iga|d ?w fresh|harding|witbeck)/],
   ["Gas", /\b(shell|speedway|marathon|bp|mobil|citgo|sunoco|exxon|circle k|admiral|clark|valero|fuel|gas|gas station|holiday|ez ?mar|food mart|kwik|quick ?stop)\b/],
   ["Eating out", /(\b(mcdonald|wendy|taco bell|burger|subway|domino|little caesar|starbucks|tim horton|kfc|culver|applebee|restaurant|grill|cafe|doordash|grubhub|uber ?eats|arby|dairy queen|sonic|chick fil|panera|biggby|dunkin|jimmy john|olive garden|buffalo wild|five guys|qdoba|chipotle|tavern|diner|pub)|pizza)/],
   ["Apps & software", /\b(anthropic|openai|chatgpt|google play|google one|apple ?com|itunes|microsoft|adobe|elevenlabs|spectora|dropbox|icloud|canva|zoom|quickbooks|intuit)/],
-  ["Shopping", /\b(amazon|target|walmart|ebay|etsy|menards|lowe|home depot|tractor supply|dollar general|dollar tree|family dollar|best buy|kohl|tj maxx|marshalls|hobby lobby|joann|harbor freight|hardware|farm ?& ?home|family farm|shein|temu)/],
+  ["Home & garden", /\b(menards|lowe|home depot|ace hardware|true value|hardware|lumber|garden|nursery)/],
+  ["Pets", /\b(petco|petsmart|pet supplies|chewy|vet|veterinary|animal hospital)/],
+  ["Shopping", /\b(amazon|target|walmart|ebay|etsy|tractor supply|dollar general|dollar tree|family dollar|best buy|kohl|tj maxx|marshalls|hobby lobby|joann|harbor freight|farm ?& ?home|family farm|shein|temu)/],
   ["Health & personal", /\b(cvs|walgreens|rite aid|pharmacy|doctor|dental|dentist|hospital|clinic|optical|vision|urgent care|medical|hair|salon|barber|nail|spa)\b/],
   ["Car", /\b(autozone|o ?reilly|advance auto|napa|jiffy|oil change|tire|car wash|auto parts|auto|repair|dmv|secretary of state)\b/],
+  ["Insurance", /\b(insurance|geico|progressive|state farm|allstate|farmers ins|auto[- ]owners|frankenmuth|liberty mutual)\b/],
+  ["Travel", /\b(hotel|motel|airbnb|marriott|hilton|airline|delta air|united air|southwest|spirit air|expedia|booking com|parking)\b/],
+  ["Kids & school", /\b(school|tuition|daycare|childcare|scholastic|kids)\b/],
+  ["Gifts & donations", /\b(church|donation|donate|charity|gofundme|red cross|salvation army|gift)\b/],
   ["Entertainment", /\b(netflix|spotify|hulu|disney|steam|playstation|xbox|nintendo|movie|theater|cinema|youtube|paramount|peacock|audible|kindle)/],
 ];
-const SPEND_ORDER = ["Bills", "Subscriptions", "Groceries", "Gas", "Eating out", "Shopping", "Apps & software", "Health & personal", "Car", "Entertainment", "Other"];
+const SPEND_ORDER = ["Bills", "Subscriptions", "Groceries", "Gas", "Eating out", "Shopping", "Home & garden", "Apps & software", "Health & personal", "Car", "Insurance", "Kids & school", "Pets", "Travel", "Gifts & donations", "Entertainment", "Other"];
 const SPEND_ALL = [...SPEND_ORDER, "Transfers & Cash App", "Not spending"];
+// a starting guess for Must have / Need / Want when the store has no bill and nobody chose yet
+const CAT_PR = { Groceries: "need", Gas: "need", "Health & personal": "need", Car: "need", Insurance: "must", "Kids & school": "need",
+  "Eating out": "want", Shopping: "want", Entertainment: "want", Subscriptions: "want", "Apps & software": "want", "Gifts & donations": "want", Travel: "want", Pets: "need", "Home & garden": "need" };
+// a starting tax category when a store is first marked Business (only if the business has that name)
+const CAT_TAX = { "Apps & software": "Software and subscriptions", Subscriptions: "Software and subscriptions", Gas: "Car and truck", Car: "Car and truck",
+  "Eating out": "Meals", Shopping: "Supplies", "Home & garden": "Supplies", Insurance: "Insurance", Travel: "Travel" };
+const PR_LABEL = { must: "Must have", need: "Need", want: "Want" };
 function merchantKey(t) {
   const raw = String(t.payee || t.description || "").toLowerCase()
     .replace(/\b(pos|ach|debit|purchase|card|visa|vis|recurring|payment|pmt|www|com|inc|llc|dbt|checkcard|sq|tst|web|id|ppd)\b/g, " ")
@@ -1385,46 +1400,220 @@ function merchantKey(t) {
 }
 function spendCategory(t, ctx) {
   const key = merchantKey(t);
-  if (ctx.rules[key]) return ctx.rules[key];
+  if (ctx.rules[key]?.category) return ctx.rules[key].category;
   const txt = (String(t.payee || "") + " " + String(t.description || "")).toLowerCase();
   if (Number(t.amount) > 0) return "Money in";
   if (txt.trim() === "cash" || /(p2p|transfer|xfer|cash app|zelle|\bzel |venmo|atm |withdrawal|paypal transfer|cash out|nonpin)/.test(txt)) return "Transfers & Cash App";
-  const flat = key.replace(/ /g, "");
-  if (ctx.billKeys.some((k) => flat.includes(k))) return "Bills";
+  if (billFor(key, ctx)) return "Bills";
   if (ctx.subKeys.has(key)) return "Subscriptions";
   for (const [cat, re] of SPEND_CATS) if (re.test(txt)) return cat;
   return "Other";
 }
+function billFor(key, ctx) {
+  const flat = key.replace(/ /g, "");
+  return ctx.billList.find((b) => b.keys.some((k) => flat.includes(k))) || null;
+}
+// Must have / Need / Want for a store: my choice, else the matching bill's, else a guess by category
+function storePriority(key, cat, ctx) {
+  const r = ctx.rules[key];
+  if (r?.priority) return { pr: r.priority, guess: false };
+  const b = billFor(key, ctx);
+  if (b) return { pr: b.priority || "need", guess: true };
+  return { pr: CAT_PR[cat] || null, guess: true };
+}
+// Personal / Business for one charge, the same whoever looks: the charge's own mark, else the store rule of the
+// account's owner, its joint owner, then mine, then my partner's.
+function chargeUse(t, ctx) {
+  const tag = ctx.tags[t.account_id + "|" + t.id];
+  const real = (x) => x?.kind && !(x.kind === "business" && !x.business_id);   // a removed business = not set
+  if (real(tag)) return { ...tag, src: "charge" };
+  const key = merchantKey(t), a = ctx.accts[t.account_id] || {};
+  for (const mid of [a.owner_id, a.co_owner_id, me.id, ctx.partner]) {
+    const r = mid === me.id ? ctx.rules[key] : mid === ctx.partner ? ctx.pRules[key] : null;
+    if (real(r)) return { kind: r.kind, business_id: r.business_id, tax_category: r.tax_category, src: mid === me.id ? "store" : "partner" };
+  }
+  return { kind: null };
+}
+const bizName = (id) => { const b = spendState.biz.find((x) => x.id === id); return b ? b.name + (b.owner_id !== me.id ? ` (${people[b.owner_id]?.display_name ?? "partner"})` : "") : "a business"; };
+function useOptions(cur, withStore) {
+  const st = spendState;
+  return (withStore ? `<option value="" ${!cur ? "selected" : ""}>${withStore}</option>` : `<option value="" ${!cur ? "selected" : ""}>Personal or business?</option>`) +
+    `<option value="personal" ${cur === "personal" ? "selected" : ""}>Personal</option>` +
+    st.biz.map((b) => `<option value="biz:${b.id}" ${cur === "biz:" + b.id ? "selected" : ""}>Business: ${esc(bizName(b.id))}</option>`).join("") +
+    `<option value="new">+ Add a business…</option>`;
+}
+const useVal = (u) => u?.kind === "business" && !u.business_id ? "" : u?.kind === "business" && u.business_id ? "biz:" + u.business_id : u?.kind === "personal" ? "personal" : "";
 let spendState = { month: 0, open: null, q: "" };
 async function openSpending(month) {
-  spendState = { month: month ?? 0, open: null, q: "" };
+  spendState = { month: month ?? 0, open: null, q: "", store: null, who: spendState.who || "me" };
   $("tab-board").innerHTML = `<h2>Spending</h2><div class="sub">Loading…</div>`;
   window.scrollTo(0, 0);
   const now = new Date();
   const from = localISO(new Date(now.getFullYear(), now.getMonth() - 3, 1));
-  const [{ data: accts }, { data: txs }, { data: bills }, { data: rec }, { data: rules }, { data: budgets }] = await Promise.all([
-    db.from("bank_accounts").select("id,name,org_name,hidden"),
-    db.from("bank_transactions").select("account_id,id,posted,amount,description,payee,pending").gte("posted", from).order("posted", { ascending: false }).limit(3000),
-    db.from("bills").select("name,website"),
+  const [{ data: accts }, { data: txs }, { data: bills }, { data: rec }, { data: rules }, { data: budgets }, { data: biz }, { data: tags }] = await Promise.all([
+    db.from("bank_accounts").select("id,name,org_name,hidden,owner_id,co_owner_id"),
+    loadAllTx(from, "9999-12-31").then((d) => ({ data: d }), () => ({ data: [] })),   // P55: all rows, not just the first 1000
+    db.from("bills").select("name,website,priority"),
     db.from("bank_recurring").select("merchant,status,known_bill"),
-    db.from("bank_categories").select("merchant,category"),
+    db.from("bank_categories").select("member_id,merchant,category,priority,kind,business_id,tax_category,monthly"),
     db.from("bank_budgets").select("category,amount"),
+    db.from("businesses").select("id,name,owner_id,tax_cats").order("created_at"),
+    db.from("bank_tx_tags").select("account_id,tx_id,kind,business_id,tax_category,note,set_by,receipt_paths,posted,amount,payee"),
   ]);
   const ok = new Set((accts || []).filter((a) => !a.hidden && !/(bitcoin|stock|invest|crypto)/i.test(`${a.name || ""}`)).map((a) => a.id));
   const word = (x) => String(x || "").toLowerCase().replace(/[^a-z ]/g, "").split(" ")[0] || "";
   const site = (w) => String(w || "").toLowerCase().replace(/^(https?:\/\/)?(www\.)?/, "").split(".")[0] || "";
-  const billKeys = [...new Set((bills || []).flatMap((b) => [word(b.name), site(b.website)]).filter((k) => k.length >= 4))];
+  const billList = (bills || []).map((b) => ({ name: b.name, priority: b.priority, keys: [word(b.name), site(b.website)].filter((k) => k.length >= 4) })).filter((b) => b.keys.length);
+  const partner = member?.linked_with || null;
   spendState.ctx = {
-    rules: Object.fromEntries((rules || []).map((r) => [r.merchant, r.category])),
-    billKeys,
+    rules: Object.fromEntries((rules || []).filter((r) => r.member_id === me.id).map((r) => [r.merchant, r])),
+    pRules: Object.fromEntries((rules || []).filter((r) => partner && r.member_id === partner).map((r) => [r.merchant, r])),
+    billList, partner,
     subKeys: new Set((rec || []).filter((r) => r.status !== "ignored" && !r.known_bill).map((r) => r.merchant)),
+    accts: Object.fromEntries((accts || []).map((a) => [a.id, a])),
+    tags: Object.fromEntries((tags || []).map((g) => [g.account_id + "|" + g.tx_id, g])),
   };
+  spendState.biz = biz || [];
   spendState.budgets = Object.fromEntries((budgets || []).map((b) => [b.category, Number(b.amount)]));
-  spendState.txs = (txs || []).filter((t) => ok.has(t.account_id));
+  spendState.allTxs = (txs || []).filter((t) => ok.has(t.account_id));
   drawSpending();
+}
+// ✓ Monthly: the Bills (or Subscriptions) budget = the latest charge of every checked store in it
+function autoBudget(cat) {
+  const st = spendState, seen = new Set();
+  let sum = 0, n = 0;
+  for (const t of st.txs) {   // newest first
+    const key = merchantKey(t);
+    if (seen.has(key) || !st.ctx.rules[key]?.monthly || Number(t.amount) >= 0) continue;
+    if (spendCategory(t, st.ctx) !== cat) continue;
+    seen.add(key); sum += -Number(t.amount); n++;
+  }
+  return n ? Math.round(sum * 100) / 100 : undefined;
+}
+function budgetFor(cat) {
+  const a = (cat === "Bills" || cat === "Subscriptions") ? autoBudget(cat) : undefined;
+  return a !== undefined ? { amt: a, auto: true } : spendState.budgets[cat] !== undefined ? { amt: spendState.budgets[cat], auto: false } : null;
+}
+async function saveStoreRule(key, fields) {
+  const st = spendState;
+  const { error } = await db.from("bank_categories").upsert({ member_id: me.id, merchant: key, ...fields, updated_at: new Date().toISOString() }, { onConflict: "member_id,merchant" });
+  if (error) { $("spendErr").textContent = "Couldn't save: " + error.message; return false; }
+  st.ctx.rules[key] = { ...(st.ctx.rules[key] || { merchant: key, member_id: me.id }), ...fields };
+  return true;
+}
+async function addBusiness() {
+  const name = prompt("Name of the business (for example: Raines Home Inspection). It will be yours - other people mark their own.");
+  if (!name || !name.trim()) return null;
+  const { data, error } = await db.from("businesses").insert({ name: name.trim().slice(0, 60) }).select("id,name,owner_id,tax_cats").single();
+  if (error) { alert("Couldn't add it: " + error.message); return null; }
+  spendState.biz.push(data);
+  return data;
+}
+// turn a Personal/Business pick into the saved fields (null = cancelled)
+async function pickUse(val, cat) {
+  if (val === "new") { const b = await addBusiness(); if (!b) return null; val = "biz:" + b.id; }
+  if (val === "") return { kind: null, business_id: null, tax_category: null };
+  if (val === "personal") return { kind: "personal", business_id: null, tax_category: null };
+  const id = val.slice(4), b = spendState.biz.find((x) => x.id === id);
+  const guess = CAT_TAX[cat];
+  return { kind: "business", business_id: id, tax_category: guess && b?.tax_cats?.includes(guess) ? guess : null };
+}
+// P53: the last 3 full months (only months the bank history really covers) - for budget suggestions and "What could I cut?"
+function fullMonths() {
+  const st = spendState, now = new Date();
+  const oldest = st.allTxs.reduce((m, t) => (t.posted && t.posted < m ? t.posted : m), "9999");
+  const out = [];
+  for (let i = 1; i <= 3; i++) {
+    const a = new Date(now.getFullYear(), now.getMonth() - i, 1), b = new Date(now.getFullYear(), now.getMonth() - i + 1, 1);
+    if (oldest <= new Date(a.getTime() + 7 * 86400000).toISOString()) out.push([a, b]);   // history starts within its first week
+  }
+  return out;
+}
+function monthlyAverages() {
+  const st = spendState, months = fullMonths(), cats = {}, stores = {};
+  const inAny = (t) => { const d = new Date(t.posted); return months.some(([a, b]) => d >= a && d < b); };
+  for (const t of st.txs) {
+    if (!inAny(t) || Number(t.amount) >= 0) continue;
+    const c = spendCategory(t, st.ctx);
+    if (!SPEND_ORDER.includes(c)) continue;
+    cats[c] = (cats[c] || 0) - Number(t.amount);
+    const k = merchantKey(t);
+    (stores[k] ??= { key: k, name: t.payee || t.description || k, cat: c, total: 0, n: 0, pTotal: 0, pn: 0 });
+    stores[k].total -= Number(t.amount); stores[k].n++;
+    if (chargeUse(t, st.ctx).kind !== "business") { stores[k].pTotal -= Number(t.amount); stores[k].pn++; }   // business costs aren't "cuttable wants"
+  }
+  const n = Math.max(1, months.length);
+  for (const c in cats) cats[c] /= n;
+  for (const k in stores) { stores[k].avg = stores[k].total / n; stores[k].pAvg = stores[k].pTotal / n; }
+  return { months: months.length, cats, stores: Object.values(stores) };
+}
+function openSuggestBudgets() {
+  const st = spendState, av = monthlyAverages();
+  const round5 = (v) => Math.ceil(v / 5) * 5;
+  const rows = SPEND_ORDER.filter((c) => av.cats[c] || st.budgets[c] !== undefined).map((c) => {
+    const auto = (c === "Bills" || c === "Subscriptions") ? autoBudget(c) : undefined;
+    return `<div class="card row" style="padding:10px 14px"><div class="grow"><div style="font-weight:600">${esc(c)}</div>
+      <div class="sub" style="margin:0">average ${money(av.cats[c] || 0)}/month${st.budgets[c] !== undefined ? ` · now ${money(st.budgets[c])}` : ""}</div></div>
+      ${auto !== undefined ? `<div class="sub" style="max-width:120px;text-align:right">${money(auto)}<br>set by ✓ Monthly</div>`
+        : `<input data-sbud="${esc(c)}" inputmode="decimal" value="${av.cats[c] ? round5(av.cats[c]) : st.budgets[c] ?? ""}" style="width:100px;text-align:right">`}</div>`;
+  }).join("");
+  $("tab-board").innerHTML = `<h2>Suggest my budgets</h2>
+    <div class="sub">Each category = what you spent on average in ${av.months ? `the last ${av.months} full month${av.months > 1 ? "s" : ""}` : "(not enough bank history yet - at least one full month needed)"}, rounded up to $5. Change any number, empty = no budget. Only your own money counts.</div>
+    ${rows || `<div class="card sub">No spending found yet.</div>`}
+    <button class="btn" id="sbSave">Save these budgets</button><button class="btn ghost" id="sbBack">Back to Spending</button><div class="err" id="sbErr"></div>`;
+  window.scrollTo(0, 0);
+  $("sbBack").addEventListener("click", drawSpending);
+  $("sbSave").addEventListener("click", async () => {
+    $("sbSave").disabled = true;
+    for (const inp of $("tab-board").querySelectorAll("[data-sbud]")) {
+      const c = inp.dataset.sbud, v = inp.value.trim(), n = parseFloat(v.replace(/[$,]/g, ""));
+      const { error } = v === "" || isNaN(n)
+        ? await db.from("bank_budgets").delete().eq("member_id", me.id).eq("category", c)
+        : await db.from("bank_budgets").upsert({ member_id: me.id, category: c, amount: Math.round(n * 100) / 100, updated_at: new Date().toISOString() }, { onConflict: "member_id,category" });
+      if (error) { $("sbSave").disabled = false; return ($("sbErr").textContent = "Couldn't save " + c + ": " + error.message); }
+      if (v === "" || isNaN(n)) delete st.budgets[c]; else st.budgets[c] = Math.round(n * 100) / 100;
+    }
+    drawSpending();
+  });
+}
+function wantStores() {
+  const av = monthlyAverages();
+  return { months: av.months, list: av.stores.filter((x) => x.pn && storePriority(x.key, x.cat, spendState.ctx).pr === "want").map((x) => ({ ...x, avg: x.pAvg, n: x.pn })).sort((a, b) => b.avg - a.avg) };
+}
+function openCut() {
+  const st = spendState, w = wantStores(), tot = w.list.reduce((s2, x) => s2 + x.avg, 0);
+  $("tab-board").innerHTML = `<h2>What could I cut?</h2>
+    <div class="card"><div class="sub">Wants, about</div><div class="big">${money(tot)} a month</div>
+      <div class="sub">${w.months ? `Average of the last ${w.months} full month${w.months > 1 ? "s" : ""}` : "Not enough bank history yet"} · ${money(tot * 12)} a year</div></div>
+    ${w.list.map((x) => `<div class="card row" style="padding:10px 14px"><div class="grow"><div style="font-weight:600">${esc(x.name)}</div>
+      <div class="sub" style="margin:0">${esc(x.cat)} · ${x.n} charge${x.n > 1 ? "s" : ""}</div>
+      <select data-cpr="${esc(x.key)}" data-ccat="${esc(x.cat)}" style="width:auto;padding:2px 6px;min-height:0;font-size:12px;margin-top:4px">${["must", "need", "want"].map((p) => `<option value="${p}" ${p === "want" ? "selected" : ""}>${PR_LABEL[p]}</option>`).join("")}</select></div>
+      <div class="amt">${money(x.avg)}/mo</div></div>`).join("") || `<div class="card sub">Nothing marked Want. Open a category on Spending and mark stores Must have / Need / Want.</div>`}
+    <div class="sub">Personal charges at stores marked Want (or guessed: eating out, shopping, entertainment, subscriptions...). Change one to Need or Must have and it leaves this list.</div>
+    <button class="btn ghost" id="cutBack">Back to Spending</button><div class="err" id="spendErr"></div>`;
+  window.scrollTo(0, 0);
+  $("cutBack").addEventListener("click", drawSpending);
+  $("tab-board").querySelectorAll("[data-cpr]").forEach((s2) => s2.addEventListener("change", async () => { s2.disabled = true; if (await saveStoreRule(s2.dataset.cpr, { priority: s2.value })) openCut(); }));
+}
+// P52: whose money - each person's own spending (me, my partner, the two of us, anyone whose accounts I can see, everyone)
+function spendWhoOptions() {
+  const st = spendState, ids = new Set();
+  for (const a of Object.values(st.ctx.accts)) { if (a.owner_id) ids.add(a.owner_id); if (a.co_owner_id) ids.add(a.co_owner_id); }
+  const opts = [["me", "Me"]];
+  if (st.ctx.partner) opts.push(["pair", `Me & ${people[st.ctx.partner]?.display_name ?? "partner"}`]);
+  for (const id of ids) if (id !== me.id && people[id]) opts.push([id, people[id].display_name]);
+  opts.push(["all", "Everyone"]);
+  return opts;
+}
+function spendWhoSet() {
+  const st = spendState;
+  return st.who === "all" ? null : st.who === "me" ? new Set([me.id]) : st.who === "pair" ? new Set([me.id, st.ctx.partner]) : new Set([st.who]);
 }
 function drawSpending() {
   const st = spendState, ctx = st.ctx;
+  const whoSet = spendWhoSet();
+  st.txs = st.allTxs.filter((t) => { if (!whoSet) return true; const a = ctx.accts[t.account_id] || {}; return whoSet.has(a.owner_id) || whoSet.has(a.co_owner_id); });
+  const myBudgets = !whoSet || whoSet.has(me.id);   // budgets are each person's own - shown when my money is in the view
   const now = new Date();
   const mStart = new Date(now.getFullYear(), now.getMonth() - st.month, 1);
   const mEnd = new Date(now.getFullYear(), now.getMonth() - st.month + 1, 1);
@@ -1437,49 +1626,88 @@ function drawSpending() {
     by[c].total += c === "Money in" ? Number(t.amount) : -Number(t.amount);
     by[c].list.push(t);
   }
-  const spentCats = SPEND_ORDER.filter((c) => by[c] || st.budgets[c] !== undefined);
+  const budgetFor2 = (c) => myBudgets ? budgetFor(c) : null;
+  const spentCats = SPEND_ORDER.filter((c) => by[c] || budgetFor2(c));
   const spent = SPEND_ORDER.reduce((tot, c) => tot + (by[c]?.total || 0), 0);
   const max = Math.max(1, ...spentCats.map((c) => by[c]?.total || 0));
-  const txRow = (t) => {
-    const key = merchantKey(t);
+  const sel = (attr, key, opts, extra = "") => `<select ${attr}="${esc(key)}" style="width:auto;display:inline-block;padding:2px 6px;min-height:0;font-size:12px;margin:3px 4px 0 0${extra}">${opts}</select>`;
+  const useTag = (u) => u.kind === "business" ? `<span class="ptag" style="background:rgba(127,168,249,.18);color:#9DBBFF">${esc(bizName(u.business_id))}${u.tax_category ? " · " + esc(u.tax_category) : ""}</span>` : "";
+  const txRow = (t, inStore) => {
+    const key = merchantKey(t), u = chargeUse(t, ctx);
+    const storeUse = (() => { const s = { ...ctx.tags }; delete s[t.account_id + "|" + t.id]; const u2 = chargeUse(t, { ...ctx, tags: s }); return u2.kind === "business" ? "Same as store: " + bizName(u2.business_id) : u2.kind === "personal" ? "Same as store: Personal" : "Same as store"; })();
     return `<div class="row" style="padding:6px 0;border-top:1px solid rgba(255,255,255,.06)">
-      <div class="grow"><div style="font-weight:600">${esc(t.payee || t.description || "—")}</div>
-      <div class="sub" style="margin:0">${t.posted ? fmtDate(localISO(new Date(t.posted))) : ""}${t.pending ? " · pending" : ""} ·
-        <select data-recat="${esc(key)}" style="width:auto;display:inline-block;padding:2px 6px;min-height:0;font-size:12px">${SPEND_ALL.map((c) => `<option ${c === spendCategory(t, ctx) ? "selected" : ""}>${c}</option>`).join("")}</select></div></div>
-      <div class="amt" style="${Number(t.amount) > 0 ? "color:var(--paid)" : ""}">${Number(t.amount) > 0 ? "+" : ""}${money(t.amount)}</div></div>`;
+      <div class="grow"><div style="font-weight:600">${esc(t.payee || t.description || "—")}${!inStore || u.src === "charge" ? useTag(u) : ""}</div>
+      <div class="sub" style="margin:0">${t.posted ? fmtDate(localISO(new Date(t.posted))) : ""}${t.pending ? " · pending" : ""}
+        ${inStore ? "" : " · " + sel("data-recat", key, SPEND_ALL.map((c) => `<option ${c === spendCategory(t, ctx) ? "selected" : ""}>${c}</option>`).join(""))}
+        ${inStore || Number(t.amount) > 0 ? sel("data-tuse", t.account_id + "|" + t.id, useOptions(u.src === "charge" ? useVal(u) : "", storeUse)) : ""}
+        ${(() => { const rc = (ctx.tags[t.account_id + "|" + t.id]?.receipt_paths || []).length; return Number(t.amount) < 0 && (u.kind === "business" || rc) ? `<a href="#" class="hlink" data-rcpt="${esc(t.account_id + "|" + t.id)}" style="white-space:nowrap">📎 ${rc ? rc + " receipt" + (rc > 1 ? "s" : "") : "Add receipt"}</a>` : ""; })()}</div></div>
+      <div class="amt" style="${Number(t.amount) > 0 ? "color:var(--paid)" : ""}">${Number(t.amount) > 0 ? "+" : "-"}${money(Math.abs(t.amount))}</div></div>`;
+  };
+  // inside an open category: one block per store with its remembered settings
+  const storeBlock = (key, list, cat) => {
+    const r = ctx.rules[key] || {};
+    const tot = list.reduce((s, t) => s - Number(t.amount), 0);
+    const pr = storePriority(key, cat, ctx);
+    const u = r.kind && !(r.kind === "business" && !r.business_id) ? { kind: r.kind, business_id: r.business_id, tax_category: r.tax_category } : { kind: null };
+    const b = u.kind === "business" ? st.biz.find((x) => x.id === u.business_id) : null;
+    const taxOpts = b ? `<option value="" ${!u.tax_category ? "selected" : ""}>Tax category?</option>` +
+      [...new Set([...(b.tax_cats || []), ...(u.tax_category ? [u.tax_category] : [])])].map((c) => `<option ${c === u.tax_category ? "selected" : ""}>${esc(c)}</option>`).join("") +
+      (b.owner_id === me.id ? `<option value="__add">+ Add or rename…</option>` : "") : "";
+    const open = st.store === key;
+    return `<div style="padding:8px 0;border-top:1px solid rgba(255,255,255,.08)">
+      <div class="row" data-store="${esc(key)}" style="cursor:pointer"><div class="grow" style="font-weight:600">${esc(list[0].payee || list[0].description || key)} <span class="sub">${list.length} ${open ? "▾" : "▸"}</span>${useTag(u)}</div><b>${money(tot)}</b></div>
+      <div>${sel("data-scat", key, SPEND_ALL.map((c) => `<option ${c === cat ? "selected" : ""}>${c}</option>`).join(""))}${sel("data-spr", key,
+        `<option value="" ${!pr.pr ? "selected" : ""}>Must/Need/Want?</option>` + ["must", "need", "want"].map((p) => `<option value="${p}" ${pr.pr === p ? "selected" : ""}>${PR_LABEL[p]}${pr.guess && pr.pr === p ? " (guess)" : ""}</option>`).join(""))}${sel("data-suse", key, useOptions(useVal(u)))}${b ? sel("data-stax", key, taxOpts) : ""}${cat === "Bills" || cat === "Subscriptions" ? `<label style="font-size:12px;white-space:nowrap;margin-left:4px"><input type="checkbox" data-smon="${esc(key)}" ${r.monthly ? "checked" : ""} style="width:auto;min-height:0;vertical-align:-2px"> Monthly</label>` : ""}</div>
+      ${open ? `<div style="margin-top:4px">${list.map((t) => txRow(t, true)).join("")}</div>` : ""}</div>`;
+  };
+  const storesOf = (list, cat) => {
+    const g = new Map();
+    for (const t of list) { const k = merchantKey(t); if (!g.has(k)) g.set(k, []); g.get(k).push(t); }
+    return [...g.entries()].sort((a, b) => b[1].reduce((s, t) => s - t.amount, 0) - a[1].reduce((s, t) => s - t.amount, 0)).map(([k, l]) => storeBlock(k, l, cat)).join("");
   };
   let h = `<h2 class="row" style="justify-content:space-between">Spending <span>
       <a href="#" data-mon="1" class="hlink" style="margin-right:14px;${st.month === 1 ? "font-weight:700" : ""}">Last month</a>
       <a href="#" data-mon="0" class="hlink" style="${st.month === 0 ? "font-weight:700" : ""}">This month</a></span></h2>
     <div class="tiles"><div class="tile"><div class="sub">${esc(label)} spent</div><div class="tnum">${money(spent)}</div></div>
       <div class="tile"><div class="sub">Money in</div><div class="tnum" style="color:var(--paid)">${money(by["Money in"]?.total || 0)}</div></div></div>
+    <div style="margin:10px 0 0;display:flex;flex-wrap:wrap;gap:6px">${spendWhoOptions().map(([v, n]) => `<a href="#" class="chip" data-who="${esc(v)}" style="text-decoration:none;${st.who === v ? "background:var(--accent);color:#000;font-weight:700" : ""}">${esc(n)}</a>`).join("")}</div>
+    ${st.allTxs.length && !st.txs.length ? `<div class="sub">No bank accounts for this person that you can see.</div>` : ""}
+    ${!myBudgets ? `<div class="sub" style="margin:6px 0 0">Budgets are each person's own, so they show only on your own money.</div>` : ""}
+    ${(() => { const w = wantStores(); const t = w.list.reduce((a, x) => a + x.avg, 0); return w.months && t > 0 ? `<a href="#" id="spCut" class="card row" style="display:flex;padding:10px 14px;margin-top:10px;text-decoration:none;color:inherit"><div class="grow"><b>What could I cut?</b><div class="sub" style="margin:0">Wants: about ${money(t)} a month</div></div><span class="hlink">›</span></a>` : ""; })()}
+    <div class="sub" style="margin:8px 0 0">${myBudgets ? `<a href="#" id="spSug" class="hlink">Suggest my budgets</a> · ` : ""}<a href="#" id="spBiz" class="hlink">My businesses</a> · <a href="#" id="spTax" class="hlink">Tax report ›</a></div>
     <input id="spendQ" placeholder="Search: Meijer, gas, Amazon…" value="${esc(st.q)}" autocomplete="off" style="margin:10px 0">
     <div id="spendSearch"></div><div id="spendCats">`;
   h += spentCats.map((c) => {
-    const tot = by[c]?.total || 0, bud = st.budgets[c];
+    const tot = by[c]?.total || 0, bb = budgetFor2(c), bud = bb?.amt;
     const over = bud !== undefined && tot > bud;
     return `<div class="card" style="padding:12px 14px;cursor:pointer" data-cat="${esc(c)}">
       <div class="row"><div class="grow" style="font-weight:600">${esc(c)}</div><b style="${over ? "color:var(--red)" : ""}">${money(tot)}</b></div>
       <div style="height:6px;border-radius:3px;background:rgba(255,255,255,.08);margin-top:6px"><div style="height:6px;border-radius:3px;width:${Math.min(100, Math.round((bud ? tot / Math.max(bud, 1) : tot / max) * 100))}%;background:${over ? "var(--red)" : "var(--accent)"}"></div></div>
-      <div class="sub" style="margin:4px 0 0">${by[c]?.list.length || 0} charges${bud !== undefined ? ` · budget ${money(bud)}${over ? ` · over by ${money(tot - bud)}` : ` · ${money(bud - tot)} left`}` : ""}
-        · <a href="#" data-bud="${esc(c)}" class="hlink">${bud !== undefined ? "change budget" : "set a budget"}</a></div>
-      ${st.open === c ? `<div style="margin-top:8px">${(by[c]?.list || []).map(txRow).join("") || `<div class="sub">Nothing yet this month.</div>`}</div>` : ""}</div>`;
+      <div class="sub" style="margin:4px 0 0">${by[c]?.list.length || 0} charges${bud !== undefined ? ` · budget ${money(bud)}${bb.auto ? " (✓ Monthly stores)" : ""}${over ? ` · over by ${money(tot - bud)}` : ` · ${money(bud - tot)} left`}` : ""}
+        ${bb?.auto || !myBudgets ? "" : `· <a href="#" data-bud="${esc(c)}" class="hlink">${bud !== undefined ? "change budget" : "set a budget"}</a>`}</div>
+      ${st.open === c ? `<div style="margin-top:8px;cursor:default" data-inner="1">${by[c]?.list.length ? storesOf(by[c].list, c) : `<div class="sub">Nothing yet this month.</div>`}</div>` : ""}</div>`;
   }).join("");
   const other = ["Transfers & Cash App", "Money in", "Not spending"].filter((c) => by[c]);
   if (other.length) h += `<div class="sub" style="margin-top:12px">Not counted as spending: ` + other.map((c) => `<a href="#" data-cat="${esc(c)}" class="hlink">${esc(c)} ${money(by[c].total)}</a>`).join(" · ") + `</div>` +
-    (other.includes(st.open) ? `<div class="card">${by[st.open].list.map(txRow).join("")}</div>` : "");
-  h += `</div><div class="sub" style="margin-top:12px">Sorted by store name. Wrong? Open a category and change the store's category - it remembers.</div>
+    (other.includes(st.open) ? `<div class="card">${by[st.open].list.map((t) => txRow(t, false)).join("")}</div>` : "");
+  h += `</div><div class="sub" style="margin-top:12px">Sorted by store name. Open a category to set each store's category, Must have / Need / Want and Personal or Business - it remembers. Tap a store to see its charges; one charge can be marked differently.</div>
     <button class="btn ghost" data-back="1">Back</button><div class="err" id="spendErr"></div>`;
   $("tab-board").innerHTML = h;
   const tb = $("tab-board");
   tb.querySelector("[data-back]").addEventListener("click", loadBoard);
+  $("spBiz").addEventListener("click", (e) => { e.preventDefault(); openBusinesses(); });
+  $("spTax").addEventListener("click", (e) => { e.preventDefault(); openTaxReport(); });
+  $("spSug")?.addEventListener("click", (e) => { e.preventDefault(); openSuggestBudgets(); });
+  $("spCut")?.addEventListener("click", (e) => { e.preventDefault(); openCut(); });
+  tb.querySelectorAll("[data-who]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); st.who = a.dataset.who; st.open = null; st.store = null; drawSpending(); }));
   tb.querySelectorAll("[data-mon]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); st.month = Number(a.dataset.mon); st.open = null; drawSpending(); }));
   tb.querySelectorAll("[data-cat]").forEach((el) => el.addEventListener("click", (e) => {
-    if (e.target.closest("select,[data-bud],a.hlink:not([data-cat])")) return;
+    if (e.target.closest("select,label,[data-bud],[data-inner],a.hlink:not([data-cat])")) return;
     e.preventDefault();
-    st.open = st.open === el.dataset.cat ? null : el.dataset.cat;
+    st.open = st.open === el.dataset.cat ? null : el.dataset.cat; st.store = null;
     drawSpending();
   }));
+  tb.querySelectorAll("[data-store]").forEach((el) => el.addEventListener("click", () => { st.store = st.store === el.dataset.store ? null : el.dataset.store; drawSpending(); }));
   tb.querySelectorAll("[data-bud]").forEach((a) => a.addEventListener("click", async (e) => {
     e.preventDefault(); e.stopPropagation();
     const cur = st.budgets[a.dataset.bud];
@@ -1493,16 +1721,44 @@ function drawSpending() {
     if (v.trim() === "" || isNaN(n)) delete st.budgets[a.dataset.bud]; else st.budgets[a.dataset.bud] = Math.round(n * 100) / 100;
     drawSpending();
   }));
-  tb.querySelectorAll("[data-recat]").forEach((sel) => {
-    sel.addEventListener("click", (e) => e.stopPropagation());
-    sel.addEventListener("change", async (e) => {
-      e.stopPropagation();
-      const { error } = await db.from("bank_categories").upsert({ member_id: me.id, merchant: sel.dataset.recat, category: sel.value, updated_at: new Date().toISOString() }, { onConflict: "member_id,merchant" });
-      if (error) return ($("spendErr").textContent = "Couldn't save: " + error.message);
-      st.ctx.rules[sel.dataset.recat] = sel.value;
-      drawSpending();
-    });
+  const onSel = (attr, fn) => tb.querySelectorAll(`[${attr}]`).forEach((s) => {
+    s.addEventListener("click", (e) => e.stopPropagation());
+    s.addEventListener("change", async (e) => { e.stopPropagation(); s.disabled = true; await fn(s, s.getAttribute(attr)); drawSpending(); });
   });
+  onSel("data-recat", (s, key) => saveStoreRule(key, { category: s.value }));
+  onSel("data-scat", (s, key) => saveStoreRule(key, { category: s.value }));
+  onSel("data-spr", (s, key) => saveStoreRule(key, { priority: s.value || null }));
+  onSel("data-smon", (s, key) => saveStoreRule(key, { monthly: s.checked }));
+  onSel("data-suse", async (s, key) => { const f = await pickUse(s.value, st.open); if (f) await saveStoreRule(key, f); });
+  onSel("data-stax", async (s, key) => {
+    const r = ctx.rules[key];
+    if (s.value === "__add") { await editTaxCats(r.business_id); return; }
+    await saveStoreRule(key, { tax_category: s.value || null });
+  });
+  onSel("data-tuse", async (s, id) => {
+    const [account_id, tx_id] = id.split("|");
+    const t = st.txs.find((x) => x.account_id === account_id && x.id === tx_id);
+    const f = await pickUse(s.value, spendCategory(t, ctx));
+    if (!f) return;
+    if (!f.kind) {
+      const keep = ctx.tags[id] && ((ctx.tags[id].receipt_paths || []).length || ctx.tags[id].note);   // P54: receipts stay on the charge
+      const { error } = keep
+        ? await db.from("bank_tx_tags").update({ set_by: me.id, kind: null, business_id: null, tax_category: null, updated_at: new Date().toISOString() }).eq("account_id", account_id).eq("tx_id", tx_id)
+        : await db.from("bank_tx_tags").delete().eq("account_id", account_id).eq("tx_id", tx_id);
+      if (error) return ($("spendErr").textContent = "Couldn't save: " + error.message);
+      if (keep) Object.assign(ctx.tags[id], { kind: null, business_id: null, tax_category: null }); else delete ctx.tags[id];
+      return;
+    }
+    const row = { account_id, tx_id, set_by: me.id, ...f, posted: t.posted, amount: t.amount, payee: t.payee || t.description, updated_at: new Date().toISOString() };
+    const { error } = await db.from("bank_tx_tags").upsert(row, { onConflict: "account_id,tx_id" });
+    if (error) return ($("spendErr").textContent = "Couldn't save: " + error.message);
+    ctx.tags[id] = { ...(ctx.tags[id] || {}), ...row };
+  });
+  tb.querySelectorAll("[data-rcpt]").forEach((a) => a.addEventListener("click", (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const [account_id, tx_id] = a.dataset.rcpt.split("|");
+    openReceipts(st.txs.find((x) => x.account_id === account_id && x.id === tx_id), drawSpending);
+  }));
   const runSearch = () => {
     const q = $("spendQ").value.trim().toLowerCase();
     st.q = $("spendQ").value;
@@ -1511,10 +1767,262 @@ function drawSpending() {
     const monthHits = hits.filter((t) => { const d = new Date(t.posted); return d >= mStart && d < mEnd; });
     const sum = (l) => l.reduce((tot, t) => tot - Number(t.amount), 0);
     $("spendSearch").innerHTML = `<div class="card"><div style="font-weight:600">"${esc($("spendQ").value)}": ${money(sum(monthHits))} in ${esc(label)} · ${money(sum(hits))} in the last 3 months (${hits.length})</div>
-      ${hits.slice(0, 40).map(txRow).join("")}</div>`;
+      ${hits.slice(0, 40).map((t) => txRow(t, false)).join("")}</div>`;
+    $("spendSearch").querySelectorAll("[data-recat]").forEach((s) => s.addEventListener("change", async () => { s.disabled = true; await saveStoreRule(s.dataset.recat, { category: s.value }); drawSpending(); }));
   };
   $("spendQ").addEventListener("input", runSearch);
   if (st.q) runSearch();
+}
+// P54: receipt photos for one charge (private bucket "receipts", folder of the business owner - or mine)
+async function openReceipts(t, back) {
+  const ctx = spendState.ctx, id = t.account_id + "|" + t.id;
+  const tag = ctx.tags[id] || null, u = chargeUse(t, ctx);
+  const paths = tag?.receipt_paths || [];
+  $("tab-board").innerHTML = `<h2>Receipts</h2>
+    <div class="card"><div class="name">${esc(t.payee || t.description || "—")}</div>
+      <div class="sub" style="margin:0">${t.posted ? fmtDate(localISO(new Date(t.posted))) : ""} · ${money(Math.abs(t.amount))}${u.kind === "business" ? " · " + esc(bizName(u.business_id)) + (u.tax_category ? " · " + esc(u.tax_category) : "") : u.kind === "personal" ? " · Personal" : ""}</div></div>
+    <div id="rcList" class="sub">${paths.length ? "Loading…" : "No receipt yet."}</div>
+    <label class="btn" style="display:block;text-align:center">📷 Add a receipt photo or PDF<input type="file" id="rcFile" accept="image/*,application/pdf" style="display:none"></label>
+    <label class="sub" for="rcNote" style="display:block;margin-top:12px">Note for your accountant (optional)</label>
+    <input id="rcNote" maxlength="300" value="${esc(tag?.note || "")}" placeholder="e.g. printer ink for inspection reports">
+    <button class="btn ghost" id="rcBack">Back</button><div class="err" id="rcErr"></div>`;
+  window.scrollTo(0, 0);
+  $("rcBack").addEventListener("click", back);
+  const saveTag = async (fields) => {
+    const row = ctx.tags[id]
+      ? await db.from("bank_tx_tags").update({ set_by: me.id, ...fields, updated_at: new Date().toISOString() }).eq("account_id", t.account_id).eq("tx_id", t.id)
+      : await db.from("bank_tx_tags").insert({ account_id: t.account_id, tx_id: t.id, set_by: me.id, kind: null, posted: t.posted, amount: t.amount, payee: t.payee || t.description, ...fields });
+    if (row.error) { $("rcErr").textContent = "Couldn't save: " + row.error.message; return false; }
+    ctx.tags[id] = { ...(ctx.tags[id] || { account_id: t.account_id, tx_id: t.id, kind: null, receipt_paths: [] }), ...fields };
+    return true;
+  };
+  $("rcNote").addEventListener("change", () => saveTag({ note: $("rcNote").value.trim() || null }));
+  $("rcFile").addEventListener("change", async () => {
+    const f = $("rcFile").files[0];
+    if (!f) return;
+    $("rcErr").textContent = "Uploading…";
+    try {
+      const isPdf = f.type === "application/pdf";
+      if (isPdf && f.size > 10 * 1048576) throw new Error("PDF is over 10 MB");
+      const body = isPdf ? f : await scaledJpeg(f, 2000);
+      const owner = u.kind === "business" ? (spendState.biz.find((b) => b.id === u.business_id)?.owner_id || me.id) : me.id;
+      const path = `${owner}/${(t.account_id + "_" + t.id).replace(/[^A-Za-z0-9_-]/g, "")}_${Date.now()}.${isPdf ? "pdf" : "jpg"}`;
+      const { error } = await db.storage.from("receipts").upload(path, body, { contentType: isPdf ? "application/pdf" : "image/jpeg" });
+      if (error) throw error;
+      if (await saveTag({ receipt_paths: [...(ctx.tags[id]?.receipt_paths || []), path] })) openReceipts(t, back);
+    } catch (err) { $("rcErr").textContent = "Couldn't add it: " + (err.message || err); }
+  });
+  if (!paths.length) return;
+  const { data } = await db.storage.from("receipts").createSignedUrls(paths, 3600);
+  $("rcList").innerHTML = (data || []).map((d, i) => `<div class="card" style="padding:8px">
+      ${/\.pdf$/i.test(paths[i]) ? `<a class="hlink" href="${esc(d.signedUrl || "#")}" target="_blank" rel="noopener">📄 Open PDF receipt</a>` : `<a href="${esc(d.signedUrl || "#")}" target="_blank" rel="noopener"><img src="${esc(d.signedUrl || "")}" alt="receipt" style="width:100%;border-radius:8px"></a>`}
+      <div style="text-align:right"><a href="#" class="hlink" data-rcdel="${i}" style="color:var(--red)">Remove</a></div></div>`).join("");
+  $("rcList").querySelectorAll("[data-rcdel]").forEach((a) => a.addEventListener("click", async (e) => {
+    e.preventDefault();
+    if (!confirm("Remove this receipt? The photo is deleted.")) return;
+    const p = paths[Number(a.dataset.rcdel)];
+    const { error } = await db.storage.from("receipts").remove([p]);
+    if (error) return ($("rcErr").textContent = "Couldn't remove: " + error.message);
+    if (await saveTag({ receipt_paths: paths.filter((x) => x !== p) })) openReceipts(t, back);
+  }));
+}
+// P55: tax report per business - totals by tax category for a date range, the charges behind each, CSV for the accountant
+let taxState = { biz: null, from: null, to: null, open: null };
+async function loadAllTx(from, to) {   // the server hands out 1000 rows at a time
+  const out = [];
+  for (let i = 0; i < 20000; i += 1000) {
+    const { data, error } = await db.from("bank_transactions").select("account_id,id,posted,amount,description,payee,pending")
+      .gte("posted", from).lt("posted", to).order("posted", { ascending: false }).range(i, i + 999);
+    if (error) throw error;
+    out.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  return out;
+}
+async function openTaxReport(opts = {}) {
+  const st = spendState, y = new Date().getFullYear();
+  if (!st.biz.length) { alert("Add a business first (My businesses), then mark its stores or charges Business."); return openBusinesses(); }
+  taxState = { ...taxState, ...opts };
+  if (!taxState.biz || !st.biz.some((b) => b.id === taxState.biz)) taxState.biz = (st.biz.find((b) => b.owner_id === me.id) || st.biz[0]).id;
+  if (!taxState.from) { taxState.from = `${y}-01-01`; taxState.to = `${y}-12-31`; }
+  $("tab-board").innerHTML = `<h2>Tax report</h2><div class="sub">Loading…</div>`;
+  window.scrollTo(0, 0);
+  let txs;
+  try {
+    const end = new Date(taxState.to + "T00:00:00"); end.setDate(end.getDate() + 1);
+    txs = await loadAllTx(new Date(taxState.from + "T00:00:00").toISOString(), end.toISOString());
+  } catch (err) {
+    $("tab-board").innerHTML = `<h2>Tax report</h2><div class="err">Couldn't load: ${esc(err.message)}</div><button class="btn ghost" id="trBack">Back</button>`;
+    return $("trBack").addEventListener("click", drawSpending);
+  }
+  const { data: tags } = await db.from("bank_tx_tags").select("account_id,tx_id,kind,business_id,tax_category,note,set_by,receipt_paths,posted,amount,payee");
+  st.ctx.tags = Object.fromEntries((tags || []).map((g) => [g.account_id + "|" + g.tx_id, g]));
+  taxState.txs = txs;
+  drawTaxReport();
+}
+function taxRows() {
+  const st = spendState, ctx = st.ctx, ts = taxState, rows = [], seen = new Set();
+  const inRange = (d) => { const x = localISO(new Date(d)); return x >= ts.from && x <= ts.to; };
+  for (const t of ts.txs) {
+    seen.add(t.account_id + "|" + t.id);
+    const u = chargeUse(t, ctx);
+    if (u.kind !== "business" || u.business_id !== ts.biz) continue;
+    rows.push({ t, cat: u.tax_category || "", src: u.src });
+  }
+  // marks on charges this phone can't load (another person's account, cash expenses, cleaned-up bank rows) - from the saved copy
+  for (const g of Object.values(ctx.tags)) {
+    const k = g.account_id + "|" + g.tx_id;
+    if (seen.has(k) || g.kind !== "business" || g.business_id !== ts.biz || !g.posted || !inRange(g.posted)) continue;
+    rows.push({ t: { account_id: g.account_id, id: g.tx_id, posted: g.posted, amount: g.amount, payee: g.payee, description: g.payee }, cat: g.tax_category || "", src: "charge" });
+  }
+  rows.sort((a, b) => String(b.t.posted).localeCompare(String(a.t.posted)));
+  return rows;
+}
+function acctName(id) {
+  if (id === "cash") return "Cash / other";
+  const a = spendState.ctx.accts[id];
+  return a ? [a.org_name, a.name].filter(Boolean).join(" ") : "Other account";
+}
+function drawTaxReport() {
+  const st = spendState, ts = taxState, ctx = st.ctx, y = new Date().getFullYear();
+  const b = st.biz.find((x) => x.id === ts.biz);
+  const rows = taxRows();
+  const exp = rows.filter((r) => Number(r.t.amount) < 0), inc = rows.filter((r) => Number(r.t.amount) > 0);
+  const totExp = exp.reduce((s2, r) => s2 - Number(r.t.amount), 0), totInc = inc.reduce((s2, r) => s2 + Number(r.t.amount), 0);
+  const cats = {};
+  for (const r of exp) { const c = r.cat || "Not sorted yet"; (cats[c] ??= { total: 0, list: [] }); cats[c].total -= Number(r.t.amount); cats[c].list.push(r); }
+  const order = [...(b.tax_cats || []), ...Object.keys(cats).filter((c) => !(b.tax_cats || []).includes(c))].filter((c) => cats[c]);
+  const recCount = (r) => (ctx.tags[r.t.account_id + "|" + r.t.id]?.receipt_paths || []).length;
+  const line = (r) => {
+    const id = r.t.account_id + "|" + r.t.id, rc = recCount(r), note = ctx.tags[id]?.note;
+    return `<div class="row" style="padding:6px 0;border-top:1px solid rgba(255,255,255,.06)"><div class="grow">
+      <div style="font-weight:600">${esc(r.t.payee || r.t.description || "—")}</div>
+      <div class="sub" style="margin:0">${fmtDate(localISO(new Date(r.t.posted)))} · ${esc(acctName(r.t.account_id))}${note ? " · " + esc(note) : ""}
+        · <a href="#" class="hlink" data-trr="${esc(id)}">📎 ${rc ? rc + " receipt" + (rc > 1 ? "s" : "") : "add receipt"}</a></div></div>
+      <div class="amt">${money(Math.abs(r.t.amount))}</div></div>`;
+  };
+  const oldest = ts.txs.reduce((m, t) => (t.posted && t.posted < m ? t.posted : m), new Date().toISOString());
+  const presets = [["This year", `${y}-01-01`, `${y}-12-31`], ["Last year", `${y - 1}-01-01`, `${y - 1}-12-31`]];
+  const on = "background:var(--accent);color:#000;font-weight:700";
+  $("tab-board").innerHTML = `<h2>Tax report</h2>
+    <div class="card" style="border:1px solid rgba(242,193,78,.4)"><div class="sub" style="margin:0">This page only organizes your numbers by the categories you picked. <b>Your accountant decides what is deductible</b> and how much.</div></div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin:10px 0">${st.biz.map((x) => `<a href="#" class="chip" data-trb="${x.id}" style="text-decoration:none;${x.id === ts.biz ? on : ""}">${esc(bizName(x.id))}</a>`).join("")}</div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">${presets.map(([n, f, t]) => `<a href="#" class="chip" data-trp="${f}|${t}" style="text-decoration:none;${ts.from === f && ts.to === t ? on : ""}">${n}</a>`).join("")}
+      <input type="date" id="trFrom" value="${ts.from}" style="width:auto;padding:4px;min-height:0"> to <input type="date" id="trTo" value="${ts.to}" style="width:auto;padding:4px;min-height:0"></div>
+    <div class="tiles" style="margin-top:10px"><div class="tile"><div class="sub">Business costs</div><div class="tnum">${money(totExp)}</div></div>
+      <div class="tile"><div class="sub">Business money in</div><div class="tnum" style="color:var(--paid)">${money(totInc)}</div></div></div>
+    <div class="sub">${exp.length} charge${exp.length === 1 ? "" : "s"} · ${exp.filter((r) => recCount(r)).length} with receipts${ts.txs.length ? ` · bank history in these dates starts ${esc(fmtDate(localISO(new Date(oldest))))}` : ""}</div>
+    ${order.map((c) => `<div class="card" style="padding:12px 14px;cursor:pointer" data-trc="${esc(c)}">
+      <div class="row"><div class="grow" style="font-weight:600;${c === "Not sorted yet" ? "color:var(--red)" : ""}">${esc(c)}</div><b>${money(cats[c].total)}</b></div>
+      <div class="sub" style="margin:2px 0 0">${cats[c].list.length} charge${cats[c].list.length > 1 ? "s" : ""}${c === "Not sorted yet" ? " · pick a tax category on Spending (open the store)" : ""}</div>
+      ${ts.open === c ? `<div data-inner="1" style="cursor:default">${cats[c].list.map(line).join("")}</div>` : ""}</div>`).join("") || `<div class="card sub">Nothing marked for ${esc(b.name)} in these dates. On Spending, open a category and set a store (or one charge) to "Business: ${esc(b.name)}".</div>`}
+    ${inc.length ? `<div class="card" style="padding:12px 14px;cursor:pointer" data-trc="__income"><div class="row"><div class="grow" style="font-weight:600">Money in (income)</div><b style="color:var(--paid)">${money(totInc)}</b></div>
+      ${ts.open === "__income" ? `<div data-inner="1" style="cursor:default">${inc.map(line).join("")}</div>` : ""}</div>` : ""}
+    <button class="btn" id="trCsv">⬇ Download for my accountant (spreadsheet)</button>
+    <button class="btn ghost" id="trCash">+ Add a cash expense (no bank charge)</button>
+    <button class="btn ghost" id="trBack">Back to Spending</button><div class="err" id="trErr"></div>`;
+  const tb = $("tab-board");
+  $("trBack").addEventListener("click", drawSpending);
+  tb.querySelectorAll("[data-trb]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); ts.biz = a.dataset.trb; ts.open = null; drawTaxReport(); }));
+  tb.querySelectorAll("[data-trp]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); const [f, t] = a.dataset.trp.split("|"); openTaxReport({ from: f, to: t, open: null }); }));
+  const dates = () => { const f = $("trFrom").value, t = $("trTo").value; if (f && t && f <= t) openTaxReport({ from: f, to: t, open: null }); };
+  $("trFrom").addEventListener("change", dates); $("trTo").addEventListener("change", dates);
+  tb.querySelectorAll("[data-trc]").forEach((el) => el.addEventListener("click", (e) => {
+    if (e.target.closest("[data-inner]")) return;
+    ts.open = ts.open === el.dataset.trc ? null : el.dataset.trc; drawTaxReport();
+  }));
+  tb.querySelectorAll("[data-trr]").forEach((a) => a.addEventListener("click", (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const r = rows.find((x) => x.t.account_id + "|" + x.t.id === a.dataset.trr);
+    openReceipts(r.t, drawTaxReport);
+  }));
+  $("trCsv").addEventListener("click", () => {
+    const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = [["Date", "Payee / store", "Type", "Amount", "Tax category", "Business", "Account", "Note", "Receipts"].map(q).join(",")];
+    for (const r of rows) {
+      const g = ctx.tags[r.t.account_id + "|" + r.t.id];
+      lines.push([localISO(new Date(r.t.posted)), r.t.payee || r.t.description, Number(r.t.amount) < 0 ? "Expense" : "Income",
+        Math.abs(Number(r.t.amount)).toFixed(2), Number(r.t.amount) > 0 ? r.cat || "Income" : r.cat || "Not sorted yet", b.name, acctName(r.t.account_id), g?.note || "", (g?.receipt_paths || []).length].map(q).join(","));
+    }
+    lines.push("", [q("Totals by tax category"), q(`${ts.from} to ${ts.to}`)].join(","));
+    for (const c of order) lines.push([q(c), cats[c].total.toFixed(2)].join(","));
+    lines.push([q("Total business costs"), totExp.toFixed(2)].join(","), [q("Total money in"), totInc.toFixed(2)].join(","));
+    lines.push("", q("Organized by the Family Billboard app from bank data and the owner's own categories. The accountant decides what is deductible."));
+    const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv" });
+    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `${b.name.replace(/[^A-Za-z0-9 _-]/g, "")} ${ts.from} to ${ts.to}.csv` });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  });
+  $("trCash").addEventListener("click", async () => {
+    const payee = prompt("Paid to (store or person):"); if (!payee || !payee.trim()) return;
+    const amt = parseFloat(String(prompt("Amount ($):") || "").replace(/[$,]/g, "")); if (!(amt > 0)) return;
+    const day = prompt("Date (YYYY-MM-DD):", localISO(new Date())); if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return alert("Date must look like 2026-11-28.");
+    const cat = prompt(`Tax category for ${b.name}:\n${(b.tax_cats || []).join(", ")}`, "Supplies");
+    const row = { account_id: "cash", tx_id: crypto.randomUUID(), set_by: me.id, kind: "business", business_id: b.id, tax_category: cat && cat.trim() ? cat.trim() : null,
+      posted: new Date(day + "T12:00:00").toISOString(), amount: -Math.round(amt * 100) / 100, payee: payee.trim().slice(0, 120) };
+    const { error } = await db.from("bank_tx_tags").insert(row);
+    if (error) return ($("trErr").textContent = "Couldn't add: " + error.message);
+    ctx.tags["cash|" + row.tx_id] = { ...row, receipt_paths: [] };
+    drawTaxReport();
+  });
+}
+// P52: my businesses (each person has their own) and their tax categories
+async function editTaxCats(bizId) {
+  const b = spendState.biz.find((x) => x.id === bizId);
+  if (!b || b.owner_id !== me.id) return alert("Only the business owner can change its tax categories.");
+  const v = prompt(`Tax categories for ${b.name}.\nType a NEW name to add one, or "old name = new name" to rename one:\n\n${(b.tax_cats || []).join(", ")}`);
+  if (!v || !v.trim()) return;
+  if (v.includes("=")) {
+    const [oldN, newN] = v.split("=").map((x) => x.trim());
+    if (!b.tax_cats.includes(oldN)) return alert(`"${oldN}" isn't in the list (spelling must match).`);
+    const { error } = await db.rpc("rename_tax_category", { p_business: b.id, p_old: oldN, p_new: newN });
+    if (error) return alert("Couldn't rename: " + error.message);
+    b.tax_cats = b.tax_cats.map((c) => (c === oldN ? newN : c));
+    for (const r of Object.values(spendState.ctx?.rules || {})) if (r.business_id === b.id && r.tax_category === oldN) r.tax_category = newN;
+    for (const g of Object.values(spendState.ctx?.tags || {})) if (g.business_id === b.id && g.tax_category === oldN) g.tax_category = newN;
+  } else {
+    const cats = [...new Set([...(b.tax_cats || []), v.trim().slice(0, 40)])];
+    const { error } = await db.from("businesses").update({ tax_cats: cats }).eq("id", b.id);
+    if (error) return alert("Couldn't add: " + error.message);
+    b.tax_cats = cats;
+  }
+}
+function openBusinesses() {
+  const st = spendState;
+  const mine = st.biz.filter((b) => b.owner_id === me.id), theirs = st.biz.filter((b) => b.owner_id !== me.id);
+  $("tab-board").innerHTML = `<h2>My businesses</h2>
+    <div class="sub">Each person keeps their own business(es). Mark a store or a single charge with the business it belongs to; each business gets its own tax totals, so nothing is lumped together.${st.ctx.partner ? ` You and ${esc(people[st.ctx.partner]?.display_name ?? "your partner")} can each pick the other's business for a charge (handy on joint accounts).` : ""}</div>
+    ${mine.map((b) => `<div class="card"><div class="row"><div class="grow name">${esc(b.name)}</div><a href="#" class="hlink" data-bren="${b.id}">Rename</a></div>
+      <div class="sub" style="margin:6px 0 0">Tax categories: ${(b.tax_cats || []).map(esc).join(", ")}</div>
+      <a href="#" class="hlink" data-btax="${b.id}">Add or rename a tax category</a> · <a href="#" class="hlink" data-bdel="${b.id}" style="color:var(--red)">Remove business</a></div>`).join("") || `<div class="card sub">No business yet.</div>`}
+    <button class="btn" id="bizAdd">+ Add a business</button>
+    ${theirs.length ? `<h3 style="margin-top:18px">${esc(people[st.ctx.partner]?.display_name ?? "Partner")}'s</h3>` + theirs.map((b) => `<div class="card"><div class="name">${esc(b.name)}</div></div>`).join("") : ""}
+    ${st.biz.length ? `<button class="btn" id="bizTax">Tax report ›</button>` : ""}
+    <button class="btn ghost" id="bizBack">Back to Spending</button>`;
+  window.scrollTo(0, 0);
+  const tb = $("tab-board");
+  $("bizBack").addEventListener("click", drawSpending);
+  $("bizTax")?.addEventListener("click", () => openTaxReport());
+  $("bizAdd").addEventListener("click", async () => { if (await addBusiness()) openBusinesses(); });
+  tb.querySelectorAll("[data-btax]").forEach((a) => a.addEventListener("click", async (e) => { e.preventDefault(); await editTaxCats(a.dataset.btax); openBusinesses(); }));
+  tb.querySelectorAll("[data-bren]").forEach((a) => a.addEventListener("click", async (e) => {
+    e.preventDefault();
+    const b = st.biz.find((x) => x.id === a.dataset.bren), v = prompt("New name:", b.name);
+    if (!v || !v.trim()) return;
+    const { error } = await db.from("businesses").update({ name: v.trim().slice(0, 60) }).eq("id", b.id);
+    if (error) return alert("Couldn't rename: " + error.message);
+    b.name = v.trim().slice(0, 60); openBusinesses();
+  }));
+  tb.querySelectorAll("[data-bdel]").forEach((a) => a.addEventListener("click", async (e) => {
+    e.preventDefault();
+    const b = st.biz.find((x) => x.id === a.dataset.bdel);
+    if (!confirm(`Remove "${b.name}"? Stores and charges marked for it go back to "Personal or business?".`)) return;
+    const { error } = await db.from("businesses").delete().eq("id", b.id);
+    if (error) return alert("Couldn't remove: " + error.message);
+    st.biz = st.biz.filter((x) => x.id !== b.id);
+    for (const r of Object.values(st.ctx.rules)) if (r.business_id === b.id) { r.kind = null; r.business_id = null; r.tax_category = null; }
+    openBusinesses();
+  }));
 }
 // P44: all my visible accounts on one page; tap one for its transactions
 function openBankList(data) {
@@ -1598,7 +2106,7 @@ async function paintBank() {
   // P37: the TV note under "who can see it" changes when sharing changes
   $("bankAccts").querySelectorAll("[data-avis]").forEach((x) => x.addEventListener("change", () => setTimeout(paintBank, 400)));
   $("bankAccts").querySelectorAll("[data-unbank]").forEach((x) => x.addEventListener("click", async () => {
-    if (!confirm("Unlink this SimpleFIN connection? Its accounts and transactions come off the Family Board.")) return;
+    if (!confirm("Unlink this SimpleFIN connection? Its accounts and transactions come off the Family Billboard.")) return;
     const { data, error } = await db.functions.invoke("notify", { body: { type: "bankunlink", link_id: x.dataset.unbank } });
     $("bankErr").textContent = error || data?.error ? "Couldn't unlink: " + (data?.error || error.message) : "Unlinked.";
     paintBank();
@@ -2068,7 +2576,7 @@ function shareAmount(bill, share, shares) {
 }
 function reminderText(personName, billName, amount, due) {
   const pay = payeeFor(editing);
-  let t = `Hi ${personName}, reminder from the Family Board: your share of ${billName} is ${money(amount)}, ${daysUntil(due) < 0 ? "was due" : "due"} ${fmtDate(due)}.`;
+  let t = `Hi ${personName}, reminder from the Family Billboard: your share of ${billName} is ${money(amount)}, ${daysUntil(due) < 0 ? "was due" : "due"} ${fmtDate(due)}.`;
   const link = pay && pay.id === me.id ? cashAppLink(amount, pay) : null;
   if (link) t += ` Pay ${pay.display_name} with Cash App: ${link}`;
   return t + ` ${APP_URL}`;
