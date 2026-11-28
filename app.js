@@ -1530,13 +1530,25 @@ function fullMonths() {
   return out;
 }
 function monthlyAverages() {
-  const st = spendState, months = fullMonths(), cats = {}, stores = {};
-  const inAny = (t) => { const d = new Date(t.posted); return months.some(([a, b]) => d >= a && d < b); };
+  const st = spendState, months = fullMonths(), cats = {}, stores = {}, byMonth = {}, skipped = [], items = {};
+  const monthOf = (t) => { const d = new Date(t.posted); return months.findIndex(([a, b]) => d >= a && d < b); };
+  // P56: a big one-time charge ($500+, nothing similar at that store) would blow up the average - leave it out and say so
+  const oneTime = (t) => {
+    const amt = -Number(t.amount);
+    if (amt < 500) return false;
+    const k = merchantKey(t);
+    return !st.txs.some((o) => o !== t && merchantKey(o) === k && Math.abs(-Number(o.amount) - amt) <= amt * 0.2);
+  };
   for (const t of st.txs) {
-    if (!inAny(t) || Number(t.amount) >= 0) continue;
+    const mi = monthOf(t);
+    if (mi < 0 || Number(t.amount) >= 0) continue;
     const c = spendCategory(t, st.ctx);
     if (!SPEND_ORDER.includes(c)) continue;
+    const one = oneTime(t);
+    (items[c] ??= []).push({ t, mi, oneTime: one });   // P57: the charges behind each suggestion
+    if (one) { skipped.push({ t, cat: c }); continue; }
     cats[c] = (cats[c] || 0) - Number(t.amount);
+    (byMonth[c] ??= months.map(() => 0))[mi] -= Number(t.amount);
     const k = merchantKey(t);
     (stores[k] ??= { key: k, name: t.payee || t.description || k, cat: c, total: 0, n: 0, pTotal: 0, pn: 0 });
     stores[k].total -= Number(t.amount); stores[k].n++;
@@ -1545,33 +1557,77 @@ function monthlyAverages() {
   const n = Math.max(1, months.length);
   for (const c in cats) cats[c] /= n;
   for (const k in stores) { stores[k].avg = stores[k].total / n; stores[k].pAvg = stores[k].pTotal / n; }
-  return { months: months.length, cats, stores: Object.values(stores) };
+  return { months: months.length, monthList: months, cats, byMonth, skipped, items, stores: Object.values(stores) };
 }
+// P57: Suggest my budgets - every charge behind each suggestion can be ticked (counts) or unticked (left out).
+// Big one-time charges start unticked. The ticks only last while this page is open; Save keeps the budgets.
+let sugState = null;
 function openSuggestBudgets() {
-  const st = spendState, av = monthlyAverages();
+  const av = monthlyAverages();
+  sugState = { av, off: new Set(), open: new Set(), typed: {} };
+  for (const c in av.items) for (const x of av.items[c]) if (x.oneTime) sugState.off.add(x.t.account_id + "|" + x.t.id);
+  drawSuggestBudgets();
+  window.scrollTo(0, 0);
+}
+function drawSuggestBudgets() {
+  const st = spendState, sg = sugState, av = sg.av, n = Math.max(1, av.months);
   const round5 = (v) => Math.ceil(v / 5) * 5;
-  const rows = SPEND_ORDER.filter((c) => av.cats[c] || st.budgets[c] !== undefined).map((c) => {
+  const key = (x) => x.t.account_id + "|" + x.t.id;
+  const calc = (c) => {
+    const per = av.monthList.map(() => 0);
+    for (const x of av.items[c] || []) if (!sg.off.has(key(x))) per[x.mi] -= Number(x.t.amount);
+    return { avg: per.reduce((a, b) => a + b, 0) / n, per };
+  };
+  const mon = (i) => av.monthList[i][0].toLocaleDateString("en-US", { month: "short" });
+  const cats = SPEND_ORDER.filter((c) => av.items[c] || st.budgets[c] !== undefined);
+  const rows = cats.map((c) => {
     const auto = (c === "Bills" || c === "Subscriptions") ? autoBudget(c) : undefined;
-    return `<div class="card row" style="padding:10px 14px"><div class="grow"><div style="font-weight:600">${esc(c)}</div>
-      <div class="sub" style="margin:0">average ${money(av.cats[c] || 0)}/month${st.budgets[c] !== undefined ? ` · now ${money(st.budgets[c])}` : ""}</div></div>
-      ${auto !== undefined ? `<div class="sub" style="max-width:120px;text-align:right">${money(auto)}<br>set by ✓ Monthly</div>`
-        : `<input data-sbud="${esc(c)}" inputmode="decimal" value="${av.cats[c] ? round5(av.cats[c]) : st.budgets[c] ?? ""}" style="width:100px;text-align:right">`}</div>`;
+    const { avg, per } = calc(c), list = av.items[c] || [];
+    const offN = list.filter((x) => sg.off.has(key(x))).length;
+    const val = sg.typed[c] !== undefined ? sg.typed[c] : avg ? String(round5(avg)) : st.budgets[c] !== undefined ? String(st.budgets[c]) : "";
+    const open = sg.open.has(c);
+    return `<div class="card" style="padding:10px 14px">
+      <div class="row"><div class="grow"><div style="font-weight:600">${esc(c)}</div>
+        <div class="sub" style="margin:0">average ${money(avg)}/month${st.budgets[c] !== undefined ? ` · now ${money(st.budgets[c])}` : ""}</div>
+        ${list.length ? `<div class="sub" style="margin:0">${per.map((v, i) => `${mon(i)} ${money(v)}`).reverse().join(" · ")}</div>` : ""}</div>
+        ${auto !== undefined ? `<div class="sub" style="max-width:120px;text-align:right">${money(auto)}<br>set by ✓ Monthly</div>`
+          : `<input data-sbud="${esc(c)}" inputmode="decimal" value="${esc(val)}" style="width:100px;text-align:right">`}</div>
+      ${list.length ? `<a href="#" class="hlink" data-sgopen="${esc(c)}" style="font-size:13px">${open ? "▾ Hide" : "▸ Show"} the ${list.length} charge${list.length > 1 ? "s" : ""}${offN ? ` (${offN} left out)` : ""}</a>` : ""}
+      ${open ? `<div style="margin-top:6px">${list.slice().sort((a, b) => String(b.t.posted).localeCompare(String(a.t.posted))).map((x) => `
+        <label class="row" style="padding:5px 0;border-top:1px solid rgba(255,255,255,.06);gap:8px;cursor:pointer;${sg.off.has(key(x)) ? "opacity:.55" : ""}">
+          <input type="checkbox" data-sgx="${esc(key(x))}" data-sgc="${esc(c)}" ${sg.off.has(key(x)) ? "" : "checked"} style="width:auto;min-height:0;margin:0">
+          <div class="grow"><div style="font-weight:600;font-size:14px">${esc(x.t.payee || x.t.description || "—")}</div>
+            <div class="sub" style="margin:0">${fmtDate(localISO(new Date(x.t.posted)))}${x.oneTime ? ` · <span style="color:#F2C14E">one-time, left out to start</span>` : ""}</div></div>
+          <div class="amt" style="font-size:14px">${money(-x.t.amount)}</div></label>`).join("")}</div>` : ""}
+    </div>`;
   }).join("");
   $("tab-board").innerHTML = `<h2>Suggest my budgets</h2>
-    <div class="sub">Each category = what you spent on average in ${av.months ? `the last ${av.months} full month${av.months > 1 ? "s" : ""}` : "(not enough bank history yet - at least one full month needed)"}, rounded up to $5. Change any number, empty = no budget. Only your own money counts.</div>
+    <div class="sub">Each category = what you spent on average in ${av.months ? `the last ${av.months} full month${av.months > 1 ? "s" : ""}` : "(not enough bank history yet - at least one full month needed)"}, rounded up to $5. Tap <b>Show the charges</b> to check them: untick a charge to leave it out, tick it to count it - the suggestion updates. Big one-time charges ($500+ that don't repeat, like a car repair) start unticked. Change any number, empty = no budget. Only your own money counts.</div>
     ${rows || `<div class="card sub">No spending found yet.</div>`}
     <button class="btn" id="sbSave">Save these budgets</button><button class="btn ghost" id="sbBack">Back to Spending</button><div class="err" id="sbErr"></div>`;
-  window.scrollTo(0, 0);
+  const tb = $("tab-board");
   $("sbBack").addEventListener("click", drawSpending);
+  tb.querySelectorAll("[data-sbud]").forEach((inp) => inp.addEventListener("input", () => { sg.typed[inp.dataset.sbud] = inp.value; }));
+  tb.querySelectorAll("[data-sgopen]").forEach((a) => a.addEventListener("click", (e) => {
+    e.preventDefault();
+    const c = a.dataset.sgopen;
+    if (sg.open.has(c)) sg.open.delete(c); else sg.open.add(c);
+    const y = window.scrollY; drawSuggestBudgets(); window.scrollTo(0, y);
+  }));
+  tb.querySelectorAll("[data-sgx]").forEach((cb) => cb.addEventListener("change", () => {
+    if (cb.checked) sg.off.delete(cb.dataset.sgx); else sg.off.add(cb.dataset.sgx);
+    delete sg.typed[cb.dataset.sgc];   // the box follows the ticks again
+    const y = window.scrollY; drawSuggestBudgets(); window.scrollTo(0, y);
+  }));
   $("sbSave").addEventListener("click", async () => {
     $("sbSave").disabled = true;
-    for (const inp of $("tab-board").querySelectorAll("[data-sbud]")) {
-      const c = inp.dataset.sbud, v = inp.value.trim(), n = parseFloat(v.replace(/[$,]/g, ""));
-      const { error } = v === "" || isNaN(n)
+    for (const inp of tb.querySelectorAll("[data-sbud]")) {
+      const c = inp.dataset.sbud, v = inp.value.trim(), num = parseFloat(v.replace(/[$,]/g, ""));
+      const { error } = v === "" || isNaN(num)
         ? await db.from("bank_budgets").delete().eq("member_id", me.id).eq("category", c)
-        : await db.from("bank_budgets").upsert({ member_id: me.id, category: c, amount: Math.round(n * 100) / 100, updated_at: new Date().toISOString() }, { onConflict: "member_id,category" });
+        : await db.from("bank_budgets").upsert({ member_id: me.id, category: c, amount: Math.round(num * 100) / 100, updated_at: new Date().toISOString() }, { onConflict: "member_id,category" });
       if (error) { $("sbSave").disabled = false; return ($("sbErr").textContent = "Couldn't save " + c + ": " + error.message); }
-      if (v === "" || isNaN(n)) delete st.budgets[c]; else st.budgets[c] = Math.round(n * 100) / 100;
+      if (v === "" || isNaN(num)) delete st.budgets[c]; else st.budgets[c] = Math.round(num * 100) / 100;
     }
     drawSpending();
   });
@@ -1655,7 +1711,7 @@ function drawSpending() {
       (b.owner_id === me.id ? `<option value="__add">+ Add or rename…</option>` : "") : "";
     const open = st.store === key;
     return `<div style="padding:8px 0;border-top:1px solid rgba(255,255,255,.08)">
-      <div class="row" data-store="${esc(key)}" style="cursor:pointer"><div class="grow" style="font-weight:600">${esc(list[0].payee || list[0].description || key)} <span class="sub">${list.length} ${open ? "▾" : "▸"}</span>${useTag(u)}</div><b>${money(tot)}</b></div>
+      <div class="row" data-store="${esc(key)}" style="cursor:pointer"><div class="grow" style="font-weight:600">${esc(list[0].payee || list[0].description || key)} <span class="sub">${list.length} charge${list.length > 1 ? "s" : ""} ${open ? "▾" : "▸"}</span>${useTag(u)}</div><b>${money(tot)}</b></div>
       <div>${sel("data-scat", key, SPEND_ALL.map((c) => `<option ${c === cat ? "selected" : ""}>${c}</option>`).join(""))}${sel("data-spr", key,
         `<option value="" ${!pr.pr ? "selected" : ""}>Must/Need/Want?</option>` + ["must", "need", "want"].map((p) => `<option value="${p}" ${pr.pr === p ? "selected" : ""}>${PR_LABEL[p]}${pr.guess && pr.pr === p ? " (guess)" : ""}</option>`).join(""))}${sel("data-suse", key, useOptions(useVal(u)))}${b ? sel("data-stax", key, taxOpts) : ""}${cat === "Bills" || cat === "Subscriptions" ? `<label style="font-size:12px;white-space:nowrap;margin-left:4px"><input type="checkbox" data-smon="${esc(key)}" ${r.monthly ? "checked" : ""} style="width:auto;min-height:0;vertical-align:-2px"> Monthly</label>` : ""}</div>
       ${open ? `<div style="margin-top:4px">${list.map((t) => txRow(t, true)).join("")}</div>` : ""}</div>`;
