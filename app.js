@@ -2168,7 +2168,8 @@ async function readReceiptPhoto(rec) {
   rcForm.reading = "✓ Read from the photo - please check it.";
   rcForm.auto = true;
   if (rcForm.pick && rcForm.pick !== "cash") rcForm.pick = null;
-  redrawReceiptForm();
+  if (!$("rfSave")) return;
+  const y = window.scrollY; drawReceiptForm(); window.scrollTo(0, y);   // P62: draw straight away - redrawing first re-read the empty boxes
 }
 let keepReceiptForm = null;
 function redrawReceiptForm() {
