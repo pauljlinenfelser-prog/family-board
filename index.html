@@ -172,6 +172,15 @@
         <div class="err" id="noteErr"></div>
       </form>
     </div>
+    <h2>Reminders</h2>
+    <div class="card hidden" id="remindBox">
+      <label for="remindHour" style="margin-top:0">My reminder time</label>
+      <select id="remindHour"></select>
+      <div class="sub" id="remindHint" style="margin-top:6px"></div>
+      <div class="sub" style="margin-top:6px">You get: the bills due this week (Mondays), due tomorrow, due today, 3 days late and a week late.
+        Phone notifications are turned on in Me &gt; Settings.</div>
+      <div class="err" id="remindErr"></div>
+    </div>
     <h2>Notes</h2>
     <div id="noteList"></div>
   </main>
@@ -360,7 +369,7 @@
         </div>
       </div>
     </details>
-    <p class="sub center" style="margin-top:24px">Family Billboard phone app · version P64</p>
+    <p class="sub center" style="margin-top:24px">Family Billboard phone app · version P65</p>
   </main>
 
   <div id="viewer" class="hidden"></div>
@@ -376,6 +385,6 @@
   </nav>
 </section>
 
-<script type="module" src="app.js?v=P64"></script>
+<script type="module" src="app.js?v=P65"></script>
 </body>
 </html>

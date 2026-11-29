@@ -62,6 +62,7 @@ async function start(user) {
   await paintAvatar($("me"), member);
   fillProfile();
   paintPush().catch(() => {});
+  fillRemindHour().catch(() => {});
   paintCal().catch(() => {});
   paintBank().catch(() => {});
   paintLinks();
@@ -1161,7 +1162,7 @@ async function paintPush() {
   }
   const sub = await pushSub();
   if (sub && Notification.permission === "granted") {
-    $("pushState").textContent = "Notifications are on for this phone: bills due tomorrow/today/overdue, reminders, and notes for you.";
+    $("pushState").textContent = "Notifications are on for this phone: bills due tomorrow, today and late, bank alerts, reminders, and notes for you.";
     show("pushOn", false); show("pushTest", true); show("pushOff", true);
   } else if (Notification.permission === "denied") {
     $("pushState").textContent = "Notifications are blocked for this app. Turn them on in your phone's settings for this app/site, then come back.";
@@ -1195,6 +1196,34 @@ $("pushOff").addEventListener("click", async () => {
   const sub = await pushSub();
   if (sub) { await db.from("push_subscriptions").delete().eq("endpoint", sub.endpoint); await sub.unsubscribe(); }
   paintPush();
+});
+
+// ---------- my own reminder time (P65 + database v43) ----------
+// Bill reminders and bank alerts wait for this hour (Michigan time); notes and reminders someone sends come right away.
+const hourText = (h) => (h === 0 ? "12 midnight" : h === 12 ? "12 noon" : (h % 12) + (h < 12 ? " AM" : " PM"));
+function paintRemindHint(h) {
+  $("remindHint").textContent = "Bill reminders (due tomorrow, due today, late) and bank alerts come around this time each day. "
+    + "Notes and reminders someone sends you still come right away."
+    + (h < 7 ? " The bank is checked about 6:40 AM, so with a time this early, bank alerts come the next day." : "");
+}
+async function fillRemindHour() {
+  const { data, error } = await db.from("members").select("remind_hour").eq("id", me.id).single();
+  if (error) return $("remindBox").classList.add("hidden");   // database v43 not run yet
+  const cur = data?.remind_hour ?? 9;
+  $("remindHour").innerHTML = Array.from({ length: 24 }, (_, h) =>
+    `<option value="${h}" ${h === cur ? "selected" : ""}>${hourText(h)}${h === 9 ? " (standard)" : ""}</option>`).join("");
+  paintRemindHint(cur);
+  $("remindBox").classList.remove("hidden");
+}
+$("remindHour").addEventListener("change", async () => {
+  const h = Number($("remindHour").value);
+  $("remindErr").textContent = "";
+  $("remindHour").disabled = true;
+  const { error } = await db.from("members").update({ remind_hour: h }).eq("id", me.id);
+  $("remindHour").disabled = false;
+  $("remindErr").style.color = error ? "" : "var(--paid)";
+  $("remindErr").textContent = error ? "Couldn't save: " + error.message : `✓ Saved - your reminders now come around ${hourText(h)}.`;
+  paintRemindHint(h);
 });
 
 // ---------- my phone calendar (P27): Google / iPhone calendar link, copied in by the notify function ----------
