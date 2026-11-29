@@ -803,6 +803,8 @@ function payBox(info) {
     const note = info.pay_note || `Paid automatically from ${adm?.display_name ?? "the bill administrator"}'s account. Don't pay the company — send ${adm?.display_name ?? "them"} your share.`;
     h += `<div class="card" style="margin-top:12px;border:1px solid #2E6B3C"><div class="sub" style="margin:0;color:#7FD18B;font-weight:700">AUTOPAY</div>
       <div style="font-size:17px;font-weight:600;margin-top:4px">${esc(note)}</div></div>`;
+    const site = info.pay_url || (info.website && info.website.includes(".") ? "https://" + info.website.replace(/^https?:\/\//i, "") : "");
+    if (site) h += `<a class="hlink" href="${esc(site)}" target="_blank" rel="noopener" style="display:block;margin-top:8px">🌐 Open website (to check the account)</a>`;   // P63
     return h;
   }
   const url = info.pay_url || (info.website && info.website.includes(".") ? "https://" + info.website : "");
@@ -2607,6 +2609,13 @@ async function loadBills() {
   // unpaid bills whose due date has passed (any month) go in their own group at the top
   const pastDue = rows.filter((b) => !b.paid && daysUntil(b.due_date) < 0);
   const current = rows.filter((b) => !pastDue.includes(b));
+  // P63: the company's website (or the saved payment page) right in the card's details
+  const siteLink = (b) => {
+    const url = b.pay_url || (b.website && b.website.includes(".") ? (/^https?:/i.test(b.website) ? b.website : "https://" + b.website) : "");
+    if (!url) return "";
+    const host = String(b.website || url).replace(/^(https?:\/\/)?(www\.)?/i, "").split("/")[0];
+    return `<a class="hlink" href="${esc(url)}" target="_blank" rel="noopener" style="display:inline-block;margin-top:8px">🌐 Open website${host ? ` (${esc(host)})` : ""}</a>`;
+  };
   // P46: small cards - one tap shows who's paid, a double tap opens the bill
   const billRow = (b) => {
     const who = (byBill[b.id] || []).map((s) => people[s.member_id]?.display_name).filter(Boolean);
@@ -2621,6 +2630,7 @@ async function loadBills() {
       <div class="bdetail${openCards.has(b.id) ? "" : " hidden"}">
       <div class="sub" style="margin-top:6px">${repeatLabel(b) ? repeatLabel(b) + " · " : ""}${!who.length ? "Not split yet" : "Split: " + esc(who.join(", "))}</div>
       ${canManage() ? receivedLines(b) : ""}
+      ${siteLink(b)}
       ${canManage() ? `<div class="sub" style="margin-top:6px">Double-tap to open the bill.</div>` : ""}</div></div>`;
   };
   // P29: the bill administrator sees, per person, whether their share came in (and can confirm it right here)
@@ -2659,7 +2669,7 @@ async function loadBills() {
         return `<div ${canManage() ? `data-edit="${b.id}" style="cursor:pointer;` : `style="`}border-top:1px solid rgba(255,255,255,.08);margin-top:10px;padding-top:8px">
           <div class="row"><div class="grow sub ${daysUntil(b.due_date) < 0 ? "late" : ""}" style="margin:0">${esc(dueLabel(b.due_date))}${who.length ? ` · ${who.filter((x) => x.paid).length} of ${who.length} paid` : ""}</div><b>${money(b.amount)}</b></div>
           ${canManage() ? receivedLines(b) : ""}</div>`;
-      }).join("") + `</div></div>`;
+      }).join("") + siteLink(g[0]) + `</div></div>`;
   };
   const entries = [];
   rows.filter((b) => !inGroup.has(b.id)).forEach((b) => entries.push({ due: b.due_date, late: !b.paid && daysUntil(b.due_date) < 0, html: () => billRow(b) }));
@@ -2673,7 +2683,7 @@ async function loadBills() {
   // ---- my own bills (P11) ----
   const myRows = (mine.data || []).filter(prOk);
   html += `<h2>My bills</h2><button class="btn ghost" id="newMine" style="margin:0 0 12px">+ Add a personal bill</button>`;
-  html += myRows.length ? myRows.map((b) => {
+  const myCard = (b) => {
     const d = daysUntil(b.due_date);
     const cls = b.paid ? "paid" : d < 0 ? "late" : d <= 7 ? "soon" : "";
     return `<div class="card bcard" data-bc="${b.id}" data-bk="p" style="cursor:pointer;padding:12px 14px">
@@ -2684,8 +2694,29 @@ async function loadBills() {
       <div class="bdetail${openCards.has(b.id) ? "" : " hidden"}">
       <div class="sub" style="margin-top:6px">${repeatLabel(b) ? repeatLabel(b) + " · " : ""}${b.show_on_board ? "On the family board" : "🔒 Private — only you see this"}</div>
       ${(helpsByBill[b.id] || []).length ? `<div style="margin-top:6px"><div class="sub" style="margin:0">Payments received</div>${helpsByBill[b.id].map(helpLine).join("")}</div>` : ""}
+      ${siteLink(b)}
       <div class="sub" style="margin-top:6px">Double-tap to open the bill.</div></div></div>`;
-  }).join("") : `<div class="card sub">No personal bills yet. Add things only you pay (phone, car, card…).</div>`;
+  };
+  // P64: late + current copies of the same personal bill in one card (total owed, each copy tappable), like household bills
+  const myUnpaid = {};
+  myRows.filter((b) => !b.paid).forEach((b) => (myUnpaid[nameKey(b)] ??= []).push(b));
+  const myMulti = Object.values(myUnpaid).filter((g) => g.length > 1);
+  const myInGroup = new Set(myMulti.flat().map((b) => b.id));
+  const myGroup = (g) => {
+    g.sort((a, b) => a.due_date.localeCompare(b.due_date));
+    const total = g.reduce((t, b) => t + Number(b.amount || 0), 0);
+    const late = daysUntil(g[0].due_date) < 0;
+    return `<div class="card bcard" data-bc="${g[0].id}" data-bk="p" style="cursor:pointer;padding:12px 14px"><div class="row">${logoTile(g[0])}<div class="grow"><div class="name">${esc(g[0].name)}${prTag(g[0])}</div>
+      <div class="sub ${late ? "late" : "soon"}" style="margin:0">${g.length} unpaid · oldest ${esc(dueLabel(g[0].due_date))}</div></div>
+      <div class="amt">${money(total)}</div></div><div class="bdetail${openCards.has(g[0].id) ? "" : " hidden"}">` +
+      g.map((b) => `<div data-pedit="${b.id}" style="cursor:pointer;border-top:1px solid rgba(255,255,255,.08);margin-top:10px;padding-top:8px">
+          <div class="row"><div class="grow sub ${daysUntil(b.due_date) < 0 ? "late" : ""}" style="margin:0">${esc(dueLabel(b.due_date))}</div><b>${money(b.amount)}</b></div></div>`).join("") +
+      siteLink(g[0]) + `<div class="sub" style="margin-top:6px">Tap one to open it.</div></div></div>`;
+  };
+  const myEntries = myRows.filter((b) => !myInGroup.has(b.id)).map((b) => ({ due: b.due_date, html: () => myCard(b) }));
+  myMulti.forEach((g) => myEntries.push({ due: g.reduce((a, b) => (a.due_date < b.due_date ? a : b)).due_date, html: () => myGroup(g) }));
+  myEntries.sort((a, b) => String(a.due).localeCompare(String(b.due)));
+  html += myEntries.length ? myEntries.map((e) => e.html()).join("") : `<div class="card sub">No personal bills yet. Add things only you pay (phone, car, card…).</div>`;
   // P30: help sent to me for someone else's bill (I'm that bill's administrator)
   const toMe = (helps.data || []).filter((p) => p.to_member === me.id && p.bills?.owner_id !== me.id && p.from_member !== me.id);
   if (toMe.length) html += `<h2>Payments sent to you</h2>` + toMe.map((p) =>
@@ -2697,7 +2728,7 @@ async function loadBills() {
   $("newMine").addEventListener("click", () => openEditor({ owner_id: me.id, show_on_board: true }, []));
   // P46: one tap = show/hide details, double tap = open the bill
   document.querySelectorAll("[data-bc]").forEach((el) => el.addEventListener("click", (e) => {
-    if (e.target.closest("button,a,select,input,[data-edit],[data-recv],[data-helpok]")) return;
+    if (e.target.closest("button,a,select,input,[data-edit],[data-pedit],[data-recv],[data-helpok]")) return;
     const id = el.dataset.bc, now = Date.now();
     if (billTap.id === id && now - billTap.t < 350) {
       clearTimeout(billTap.timer);
@@ -2732,6 +2763,10 @@ async function loadBills() {
   document.querySelectorAll("[data-edit]").forEach((el) => el.addEventListener("click", () => {
     const b = rows.find((r) => r.id === el.dataset.edit);
     openEditor(b, byBill[b.id] || []);
+  }));
+  document.querySelectorAll("[data-pedit]").forEach((el) => el.addEventListener("click", () => {   // P64
+    const b = myRows.find((r) => r.id === el.dataset.pedit);
+    if (b) openEditor(b, []);
   }));
   $("clearSample")?.addEventListener("click", clearSample);
 }
