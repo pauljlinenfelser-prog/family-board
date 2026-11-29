@@ -239,6 +239,12 @@
     box-shadow: 0 2px 3px rgba(0,0,0,.35), inset 0 -2px 4px rgba(0,0,0,.25); }
   .idlabel { display:flex; justify-content:space-between; align-items:baseline; gap:10px; width:100%; }
   .idlabel b { font-size:15px; } .idlabel span { font-size:12px; color: var(--muted); }
+  /* P84: a bronze rim (cut from Mike's button set) around the profile photo */
+  #me, #meSmall, #bigAvatar { position:relative; overflow:visible; }
+  #me::after, #meSmall::after, #bigAvatar::after { content:""; position:absolute; pointer-events:none; background:url("avatar_ring.png") center / 100% 100% no-repeat;
+    filter: drop-shadow(0 2px 3px rgba(0,0,0,.6)); }
+  #me::after { inset:-6px; } #meSmall::after { inset:-7px; } #bigAvatar::after { inset:-12px; }
+  header { padding-right: 26px; }
   .themes { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:6px; }
   .themebtn { border:2px solid transparent; border-radius:14px; padding:10px; color:inherit; font-family:inherit; font-size:14px; font-weight:600; text-align:left; display:flex; flex-direction:column; gap:8px; cursor:pointer; min-height:44px; }
   .themebtn.on { border-color: var(--accent); }
@@ -513,7 +519,7 @@
         </div>
       </div>
     </details>
-    <p class="sub center" style="margin-top:24px">Family Billboard phone app · version P83</p>
+    <p class="sub center" style="margin-top:24px">Family Billboard phone app · version P86</p>
   </main>
 
   <div id="viewer" class="hidden"></div>
@@ -526,6 +532,6 @@
   </nav>
 </section>
 
-<script type="module" src="app.js?v=P83"></script>
+<script type="module" src="app.js?v=P86"></script>
 </body>
 </html>

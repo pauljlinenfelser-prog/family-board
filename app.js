@@ -433,6 +433,16 @@ function bringForward(el) {   // P79: pull this card all the way up out of the p
   el.style.zIndex = n + 1;
   el.classList.add("out");
   walletFront = el.dataset.card;
+  // P86: then glide the page so the pulled-out card is fully on screen (between the top band and the bottom bar)
+  setTimeout(() => {
+    const r = el.getBoundingClientRect();
+    const top = (document.querySelector("header")?.getBoundingClientRect().bottom ?? 0) + 10;
+    const bottom = (document.querySelector("nav")?.getBoundingClientRect().top ?? window.innerHeight) - 10;
+    let dy = 0;
+    if (r.top < top) dy = r.top - top;
+    else if (r.bottom > bottom) dy = Math.min(r.bottom - bottom, r.top - top);
+    if (dy) window.scrollBy({ top: dy, behavior: "smooth" });
+  }, 280);
 }
 
 // ---- this week (P12): events + my due dates ----
@@ -2731,10 +2741,10 @@ async function loadBills() {
   const monthStart = localISO().slice(0, 8) + "01";
   const ago60 = localISO(new Date(Date.now() - 60 * 86400000));
   const [bills, shares, sample, mine, helps] = await Promise.all([
-    db.from("bills").select("id,name,amount,due_date,repeat_kind,repeat_days,split_method,website,logo_url,paid,next_bill_id,full_images,admin_id,pay_url,account_number,autopay,pay_note,priority").is("owner_id", null).or(`due_date.gte.${monthStart},paid.eq.false`).order("due_date"),
+    db.from("bills").select("id,name,amount,due_date,repeat_kind,repeat_days,split_method,website,logo_url,paid,paid_on,next_bill_id,full_images,admin_id,pay_url,account_number,autopay,pay_note,priority").is("owner_id", null).or(`due_date.gte.${monthStart},paid.eq.false,paid_on.gte.${monthStart}`).order("due_date"),
     db.from("bill_shares").select("id,bill_id,member_id,percent,fixed_amount,paid,paid_method,paid_on,confirmed"),
     db.from("bills").select("id", { count: "exact", head: true }).eq("notes", "SAMPLE"),
-    db.from("bills").select("id,name,amount,due_date,repeat_kind,repeat_days,website,logo_url,paid,next_bill_id,owner_id,show_on_board,full_images,admin_id,pay_url,account_number,autopay,pay_note,priority").eq("owner_id", me.id).or(`due_date.gte.${monthStart},paid.eq.false`).order("due_date"),
+    db.from("bills").select("id,name,amount,due_date,repeat_kind,repeat_days,website,logo_url,paid,paid_on,next_bill_id,owner_id,show_on_board,full_images,admin_id,pay_url,account_number,autopay,pay_note,priority").eq("owner_id", me.id).or(`due_date.gte.${monthStart},paid.eq.false,paid_on.gte.${monthStart}`).order("due_date"),
     // P30: money people sent toward personal bills (I only see ones to me / on my bills / from me)
     db.from("bill_payments").select("id,bill_id,from_member,to_member,amount,method,sent_on,confirmed,bills(name,owner_id)").gte("sent_on", ago60).order("created_at"),
   ]);
@@ -2769,7 +2779,8 @@ async function loadBills() {
   // P69: rubber stamp on each invoice card
   const stamp = (b) => {
     const d = daysUntil(b.due_date);
-    if (b.paid) return `<span class="stamp paid">PAID</span>`;
+    // P85: bills paid this month stay on the list with a good-news stamp (also late ones paid this month)
+    if (b.paid) return `<span class="stamp paid">${b.paid_on && b.paid_on >= localISO().slice(0, 8) + "01" ? "PAID THIS MONTH" : "PAID"}</span>`;
     if (d < 0) return `<span class="stamp late">LATE</span>`;
     if (b.autopay) return `<span class="stamp auto">AUTOPAY</span>`;
     if (d <= 3) return `<span class="stamp soon">SOON</span>`;
