@@ -12,7 +12,7 @@
   :root { --bg:#101216; --panel:#1A1D23; --card:#23272F; --line:#2C313A; --text:#EEF0F3; --muted:#A7ADB8; --amber:#F2C14E; --red:#FF8A80; --paid:#B9BFC9; --accent:#7FA8F9; }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
-  header { position: sticky; top:0; background: rgba(16,18,22,.95); backdrop-filter: blur(8px); padding: 16px 20px 10px; display:flex; justify-content:space-between; align-items:center; z-index:5; }
+  header { position: sticky; top:0; background: rgba(16,18,22,.95); backdrop-filter: blur(8px); padding: 16px 20px 10px; display:flex; justify-content:space-between; align-items:center; z-index:15; }
   h1 { font-size: 22px; margin:0; }
   h2 { font-size: 13px; letter-spacing: 1px; color: var(--muted); margin: 22px 0 10px; font-weight: 600; text-transform: uppercase; }
   main { padding: 0 16px 96px; max-width: 560px; margin: 0 auto; }
@@ -82,9 +82,21 @@
   .tile { background: var(--card); border-radius:14px; padding:12px 14px; }
   .tile .tnum { font-size:22px; font-weight:700; margin-top:2px; }
   .tile-late { background:#3A1A1A; } .tile-late .sub, .tile-late .tnum { color: var(--red); }
-  .wallet { position:relative; margin:16px 0 6px; }
+  .wallet { position:relative; margin:16px 0 6px; isolation:isolate; }   /* P80: card stacking stays inside the stack, so it always slides under the top band */
   .wcard { position:absolute; left:0; right:0; height:176px; border-radius:18px; padding:14px 16px; cursor:pointer; transition: top .25s ease; box-shadow: 0 -2px 10px rgba(0,0,0,.35); }
   .wcard .name { font-size:16px; }
+  /* P79: leather pocket the bill cards are tucked into (stitched top edge, rolled lip, shadow on the cards) */
+  .wallet[data-pocket] { overflow:hidden; border-radius:0 0 18px 18px; transition: height .25s ease; }
+  .wallet .wpocket { transition: top .25s ease; }
+  .wallet .wpocket { position:absolute; left:0; right:0; height:80px; z-index:200; border-radius:3px 3px 18px 18px; pointer-events:none;
+    display:flex; align-items:flex-end; justify-content:center; padding-bottom:13px;
+    background: url("stitch_bottom.svg") repeat-x 0 2px,
+      linear-gradient(to top, rgba(0,0,0,0) calc(100% - 6px), rgba(255,226,182,.22) calc(100% - 4px), rgba(255,226,182,.05) calc(100% - 3px), rgba(0,0,0,.6) calc(100% - 1px)),
+      linear-gradient(rgba(0,0,0,.30), rgba(0,0,0,.55)), var(--img, none) center / cover fixed, var(--nA, #3E2414);
+    box-shadow: 0 -2px 0 rgba(0,0,0,.55), 0 -5px 9px rgba(0,0,0,.45), 0 8px 14px rgba(0,0,0,.55); }
+  .wallet .wpocket::before { content:""; position:absolute; left:8px; right:8px; top:-22px; height:22px; background: linear-gradient(to bottom, rgba(0,0,0,0), rgba(0,0,0,.38)); }
+  .wallet .wpocket span { font-size:12px; letter-spacing:.4px; color: rgba(246,234,211,.6); text-shadow: 0 1px 0 rgba(255,230,190,.14), 0 -1px 0 rgba(0,0,0,.65); }
+  .wcard.out { box-shadow: 0 -4px 14px rgba(0,0,0,.5); }
   .wlogo { width:38px; height:38px; flex:none; border-radius:10px; background:#fff center/cover no-repeat; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:17px; }
   .wamt { font-size:28px; font-weight:700; margin-top:20px; }
   .wpill { font-size:12px; font-weight:600; padding:4px 10px; border-radius:10px; }
@@ -194,6 +206,16 @@
   nav button.navplus, body[data-theme^="leather"] nav button.navplus { background: none; border: 0; box-shadow: none; }
   nav button.navplus img { width:68px; height:68px; display:block; filter: drop-shadow(0 4px 5px rgba(0,0,0,.7)); }
   nav button.navplus:active img { transform: scale(.94); }
+  /* P81: text boxes on the leather - dark see-through box, white text, light hint text (was gray on tan, hard to read) */
+  ::placeholder { color: var(--muted); opacity: .85; }
+  body[data-theme^="leather"] input:not([type=checkbox]):not([type=radio]), body[data-theme^="leather"] textarea, body[data-theme^="leather"] select {
+    background: rgba(0,0,0,.42); color: #FFFFFF; border: 1px solid rgba(243,217,164,.35); box-shadow: inset 0 2px 4px rgba(0,0,0,.45); }
+  body[data-theme^="leather"] ::placeholder { color: rgba(255,246,230,.72); opacity: 1; }
+  body[data-theme^="leather"] select option { background: #2A1E16; color: #FFFFFF; }
+  body[data-theme^="leather"] input:focus, body[data-theme^="leather"] textarea:focus, body[data-theme^="leather"] select:focus { outline: 2px solid rgba(243,217,164,.7); outline-offset: 1px; }
+  /* the Post-it note form keeps its yellow paper look */
+  body[data-theme^="leather"] .postit input, body[data-theme^="leather"] .postit textarea, body[data-theme^="leather"] .postit select { background:#FBE7A3; color:#3A2C08; border-color:#C9A63E; box-shadow:none; }
+  body[data-theme^="leather"] .postit ::placeholder { color: rgba(58,44,8,.6); }
   .themes { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:6px; }
   .themebtn { border:2px solid transparent; border-radius:14px; padding:10px; color:inherit; font-family:inherit; font-size:14px; font-weight:600; text-align:left; display:flex; flex-direction:column; gap:8px; cursor:pointer; min-height:44px; }
   .themebtn.on { border-color: var(--accent); }
@@ -468,7 +490,7 @@
         </div>
       </div>
     </details>
-    <p class="sub center" style="margin-top:24px">Family Billboard phone app · version P78</p>
+    <p class="sub center" style="margin-top:24px">Family Billboard phone app · version P81</p>
   </main>
 
   <div id="viewer" class="hidden"></div>
@@ -481,6 +503,6 @@
   </nav>
 </section>
 
-<script type="module" src="app.js?v=P78"></script>
+<script type="module" src="app.js?v=P81"></script>
 </body>
 </html>

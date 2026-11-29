@@ -324,9 +324,10 @@ async function loadBoardPage() {
     .sort((a, b) => a.due.localeCompare(b.due));
   const cards = heads.slice(0, 8).reverse(); // most urgent ends up in front
   if (cards.length) {
-    const step = 58, h = 176;
-    html += `<div class="wallet" style="height:${(cards.length - 1) * step + h}px">` + cards.map((i, k) => walletCard(i, k, step)).join("") + `</div>`;
-    html += `<p class="sub center">Tap a card to bring it forward. Tap it again to pay or mark it paid.</p>`;
+    // P79: the cards sit in a leather pocket - only their tops show; a tap pulls one up out of the pocket
+    const step = 58, pocket = Math.max(cards.length * step, 172);
+    html += `<div class="wallet" data-pocket="${pocket}" style="height:${pocket + 80}px">` + cards.map((i, k) => walletCard(i, k, step, pocket - (cards.length - k) * step)).join("")
+      + `<div class="wpocket" style="top:${pocket}px"><span>Tap a card to pull it out · tap it again to pay</span></div></div>`;
     if (heads.length > cards.length) html += `<p class="sub center">+ ${heads.length - cards.length} more on the Bills tab</p>`;
   } else {
     html += `<div class="card center" style="padding:26px 16px"><div class="big" style="font-size:22px">All paid up ✓</div><div class="sub">Nothing due in the next 30 days.</div></div>`;
@@ -388,7 +389,7 @@ function cardColors(i) {
 function groupKey(i) {
   return (i.kind === "household" ? "h:" : "p:" + (i.bill?.owner_id ?? me.id) + ":") + String(i.name || "").trim().toLowerCase();
 }
-function walletCard(i, k, step) {
+function walletCard(i, k, step, top) {
   const [bg, fg, soft] = cardColors(i);
   const key = i.shareId ? "s:" + i.shareId : "p:" + i.personalId;
   const logo = i.info.logo_url
@@ -399,18 +400,24 @@ function walletCard(i, k, step) {
   let pill = i.kind === "household" ? `Total due ${money(i.billAmount)}` : "Tap to mark paid";
   if (i.kind === "household" && i.paid) pill = "Bill not paid yet";
   if (many) pill = `${i.group.length} unpaid · total ${money(i.group.reduce((t, x) => t + x.amount, 0))}`;
-  return `<div class="wcard" data-card="${key}" style="top:${k * step}px;z-index:${k + 1};background:${bg};color:${fg}">
+  return `<div class="wcard" data-card="${key}" data-k="${k}" style="top:${top}px;z-index:${k + 1};background:${bg};color:${fg}">
     <div class="row">${logo}<div class="grow"><div class="name">${esc(i.name)}</div><div style="font-size:12px;color:${soft}">${esc(sub)}</div></div></div>
     <div class="wamt">${money(many ? i.group.reduce((t, x) => t + x.amount, 0) : i.amount)}${i.kind === "household" ? `<span style="font-size:12px;font-weight:600;color:${soft}"> ${many ? "you owe" : i.paid ? "your share · paid ✓" : "your share"}</span>` : ""}</div>
     ${i.kind === "household" && i.payeeMe ? `<div style="font-size:12px;color:${soft};margin-top:-2px">Collected ${money(i.collected)} of ${money(i.billAmount)}</div>` : ""}
     <div class="row" style="justify-content:space-between;margin-top:6px"><span style="font-size:13px">${esc(dueLabel(i.due))}</span>
       <span class="wpill" style="background:${fg};color:${bg}">${esc(pill)}</span></div></div>`;
 }
-function bringForward(el) {
-  const cardsEls = [...document.querySelectorAll("#tab-board .wcard")];
-  const step = 58;
-  const order = cardsEls.filter((c) => c !== el).concat(el);
-  order.forEach((c, pos) => { c.style.top = pos * step + "px"; c.style.zIndex = pos + 1; });
+function bringForward(el) {   // P79: pull this card all the way up out of the pocket; the other tabs close up below it
+  const wrap = el.closest(".wallet"), step = 58;
+  const cardsEls = [...wrap.querySelectorAll(".wcard")], n = cardsEls.length;
+  const others = cardsEls.filter((c) => c !== el).sort((a, b) => a.dataset.k - b.dataset.k);
+  const P = (n - 1) * step + 184;   // where the pocket sits now
+  wrap.style.height = P + 80 + "px";
+  wrap.querySelector(".wpocket").style.top = P + "px";
+  others.forEach((c, j) => { c.style.top = P - (n - 1 - j) * step + "px"; c.style.zIndex = j + 1; c.classList.remove("out"); });
+  el.style.top = P - (n - 1) * step - 180 + "px";
+  el.style.zIndex = n + 1;
+  el.classList.add("out");
   walletFront = el.dataset.card;
 }
 
@@ -1156,7 +1163,7 @@ $("tab-board").addEventListener("click", async (e) => {
   }
   const row = e.target.closest("[data-card]");
   if (row) {
-    if (row.classList.contains("wcard") && Number(row.style.zIndex) !== document.querySelectorAll("#tab-board .wcard").length) {
+    if (row.classList.contains("wcard") && !row.classList.contains("out")) {   // P79: first tap pulls it out of the pocket
       bringForward(row);
       return;
     }
