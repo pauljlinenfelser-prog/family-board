@@ -223,7 +223,8 @@ async function showWallet() {
       <button class="wtile" data-w="rcpt">${WICON.rcpt}<b>My receipts</b><span id="wRc">Saved receipts</span></button>
       <button class="wtile" data-w="tax">${WICON.tax}<b>Tax report</b><span>Business totals + CSV</span></button>
       <button class="wtile" data-w="biz">${WICON.biz}<b>My businesses</b><span>Tax categories</span></button>
-      <button class="wtile" data-w="photo" style="grid-column:1/-1;min-height:0;flex-direction:row;align-items:center">${WICON.photo}<b style="flex:1">Photo album</b><span>›</span></button>
+      <button class="wtile idwin" data-w="photo" aria-label="Photo album"><span class="idframe"><span class="idphoto" id="wPhoto"></span><span class="idglare"></span><span class="idnotch"></span></span>
+        <span class="idlabel"><b>Photo album</b><span id="wPhCount">Family photos</span></span></button>
     </div>
     <p class="sub center" style="margin-top:16px">Profile, notifications and bank links: tap your photo at the top.</p>`;
   const open = (fn) => async () => { fromWallet = true; showBoardTab(); await fn(); };
@@ -240,6 +241,7 @@ async function showWallet() {
     db.from("receipt_inbox").select("id", { count: "exact", head: true }).eq("status", "waiting"),
   ]);
   if ($("wRc") && count) $("wRc").textContent = `${count} waiting to match`;
+  fillWalletPhoto().catch(() => {});
   if (!$("wTotal")) return;
   if (!data?.length) {
     $("wTotal").textContent = "No bank linked";
@@ -249,6 +251,18 @@ async function showWallet() {
   $("wTotal").textContent = money(data.reduce((t, a) => t + Number(a.balance || 0), 0));
   $("wAccts").textContent = `${data.length} account${data.length === 1 ? "" : "s"} · tap to see them`;
   $("wMoney").addEventListener("click", open(() => openBankList(data)));
+}
+
+// P82: the album button is a clear ID window with the newest family photo showing through
+async function fillWalletPhoto() {
+  const { data, count } = await db.from("photos").select("path,thumb_path,kind", { count: "exact" }).eq("purpose", "family")
+    .order("created_at", { ascending: false }).limit(6);
+  if ($("wPhCount")) $("wPhCount").textContent = count ? `${count} photos & videos ›` : "No photos yet - tap to add ›";
+  const pick = (data || []).find((r) => r.kind !== "video") || (data || []).find((r) => r.thumb_path);
+  if (!pick) return;
+  const urls = await signPhotos([pick]);
+  const url = pick.kind === "video" ? urls[pick.thumb_path] : urls[pick.path];
+  if (url && $("wPhoto")) $("wPhoto").style.backgroundImage = `url("${url}")`;
 }
 
 // ---------- board ----------
