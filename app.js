@@ -142,18 +142,51 @@ $("setpwForm").addEventListener("submit", async (e) => {
   const u = me; me = null; start(u);
 });
 
+// ---------- P70: Look & colors (saved on this phone) ----------
+const THEMES = [   // P75: real leather photos (leather_*.jpg); brown is the standard
+  { id: "leather", name: "Brown", bg: "#5E3A21", img: "leather_brown.jpg", text: "#F6EAD3", bar: "#3E2414" },
+  { id: "leather-chocolate", name: "Chocolate", bg: "#2A1E16", img: "leather_chocolate.jpg", text: "#F3E8DA", bar: "#251A12" },
+  { id: "leather-tan", name: "Saddle tan", bg: "#8E5C2F", img: "leather_tan.jpg", text: "#FFF6E6", bar: "#5A3517" },
+  { id: "leather-black", name: "Black", bg: "#2A2624", img: "leather_black.jpg", text: "#F1EBE3", bar: "#151312" },
+  { id: "leather-navy", name: "Navy", bg: "#22324F", img: "leather_navy.jpg", text: "#EAF0FA", bar: "#111B2E" },
+  { id: "leather-red", name: "Maroon", bg: "#6E2420", img: "leather_maroon.jpg", text: "#F8E6DC", bar: "#451210" },
+  { id: "leather-green", name: "Green", bg: "#24462E", img: "leather_green.jpg", text: "#EAF3E4", bar: "#15291B" },
+];
+function applyTheme(id) {
+  const t = THEMES.find((x) => x.id === id) || THEMES[0];
+  document.body.dataset.theme = t.id;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t.bar || t.bg);
+  if ($("lookLine")) $("lookLine").textContent = t.name;
+  if ($("themes")) {
+    $("themes").innerHTML = THEMES.map((x) => `<button type="button" class="themebtn${x.id === t.id ? " on" : ""}" data-theme="${x.id}" style="background:${x.bg};color:${x.text}">
+      <i style="display:block;height:34px;border-radius:8px;background:url('${x.img}') center/cover"></i>${esc(x.name)}${x.id === t.id ? " ✓" : ""}</button>`).join("");
+    $("themes").querySelectorAll("[data-theme]").forEach((b) => b.addEventListener("click", () => {
+      try { localStorage.setItem("fbTheme", b.dataset.theme); } catch { /* private mode */ }
+      applyTheme(b.dataset.theme);
+    }));
+  }
+}
+applyTheme((() => { try { return localStorage.getItem("fbTheme"); } catch { return null; } })());
+
 // ---------- tabs ----------
 document.querySelectorAll("nav button[data-tab]").forEach((b) =>
   b.addEventListener("click", () => {
     document.querySelectorAll("nav button[data-tab]").forEach((x) => x.classList.toggle("on", x === b));
-    ["board", "bills", "notes", "me"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
-    if (b.dataset.tab === "board") loadBoard();
+    ["board", "bills", "notes", "wallet", "me"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab));
+    if (b.dataset.tab === "board") { fromWallet = false; loadBoard(); }
+    if (b.dataset.tab === "wallet") showWallet();
     if (b.dataset.tab === "notes") loadNotes();
     if (b.dataset.tab === "bills") loadBills();
   })
 );
-$("me").addEventListener("click", () => document.querySelector('nav button[data-tab="me"]').click());
-$("navReceipt").addEventListener("click", () => receiptPicker.click());   // P60
+// P67: your photo (top right) opens Profile & settings; the Me tab became the Wallet
+$("me").addEventListener("click", () => {
+  document.querySelectorAll("nav button[data-tab]").forEach((x) => x.classList.remove("on"));
+  ["board", "bills", "notes", "wallet", "me"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== "me"));
+  window.scrollTo(0, 0);
+});
+$("meBack").addEventListener("click", () => document.querySelector('nav button[data-tab="board"]').click());
+$("navReceipt").addEventListener("click", () => { fromWallet = false; receiptPicker.click(); });   // P60
 // P59: keep the menu bar in sight - phone browsers can cover a bottom bar with their own toolbar until you scroll.
 // Lift it by the hidden part of the screen (but not above the keyboard while typing).
 function placeNav() {
@@ -167,8 +200,63 @@ window.visualViewport?.addEventListener("scroll", placeNav);
 window.addEventListener("load", placeNav);
 placeNav();
 
+// ---------- P67: Wallet tab - my money, receipts, tax report, photos ----------
+// Its pages open in the Home area (as before); "Back" on them comes back here instead of Home.
+let fromWallet = false;
+const WICON = {
+  spend: '<svg viewBox="0 0 24 24" fill="none" stroke="#7FD69A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9v9z"/><path d="M14 3.2A9 9 0 0 1 20.8 10H14z"/></svg>',
+  rcpt: '<svg viewBox="0 0 24 24" fill="none" stroke="#8FB4FA" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg>',
+  tax: '<svg viewBox="0 0 24 24" fill="none" stroke="#F19A9C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M10 13h6M10 17h6"/></svg>',
+  biz: '<svg viewBox="0 0 24 24" fill="none" stroke="#F2C14E" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/><path d="M3 12h18"/></svg>',
+  photo: '<svg viewBox="0 0 24 24" fill="none" stroke="#B9A8F5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-8 8"/></svg>',
+};
+async function showWallet() {
+  fromWallet = false;
+  document.querySelectorAll("nav button[data-tab]").forEach((x) => x.classList.toggle("on", x.dataset.tab === "wallet"));
+  ["board", "bills", "notes", "wallet", "me"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== "wallet"));
+  window.scrollTo(0, 0);
+  $("walletPage").innerHTML = `<h2>My wallet</h2>
+    <div class="wmoney" id="wMoney"><div class="sub" style="margin:0;color:#7FD69A;font-weight:700;letter-spacing:1px">BANK</div>
+      <div class="big" id="wTotal" style="font-size:28px">…</div><div class="sub" style="margin:0" id="wAccts">Checking your accounts…</div></div>
+    <div class="wtiles">
+      <button class="wtile" data-w="spend">${WICON.spend}<b>Spending</b><span>Categories, budgets, stores</span></button>
+      <button class="wtile" data-w="rcpt">${WICON.rcpt}<b>My receipts</b><span id="wRc">Saved receipts</span></button>
+      <button class="wtile" data-w="tax">${WICON.tax}<b>Tax report</b><span>Business totals + CSV</span></button>
+      <button class="wtile" data-w="biz">${WICON.biz}<b>My businesses</b><span>Tax categories</span></button>
+      <button class="wtile" data-w="photo" style="grid-column:1/-1;min-height:0;flex-direction:row;align-items:center">${WICON.photo}<b style="flex:1">Photo album</b><span>›</span></button>
+    </div>
+    <p class="sub center" style="margin-top:16px">Profile, notifications and bank links: tap your photo at the top.</p>`;
+  const open = (fn) => async () => { fromWallet = true; showBoardTab(); await fn(); };
+  const act = {
+    spend: () => openSpending(0),
+    rcpt: () => openReceiptInbox(),
+    tax: async () => { await ensureSpendData(); return openTaxReport(); },
+    biz: async () => { await ensureSpendData(); return openBusinesses(); },
+    photo: () => openAllPhotos(),
+  };
+  $("walletPage").querySelectorAll("[data-w]").forEach((b) => b.addEventListener("click", open(act[b.dataset.w])));
+  const [{ data }, { count }] = await Promise.all([
+    db.from("bank_accounts").select("id,org_name,name,balance,available,balance_date,owner_id,co_owner_id").eq("hidden", false).order("org_name"),
+    db.from("receipt_inbox").select("id", { count: "exact", head: true }).eq("status", "waiting"),
+  ]);
+  if ($("wRc") && count) $("wRc").textContent = `${count} waiting to match`;
+  if (!$("wTotal")) return;
+  if (!data?.length) {
+    $("wTotal").textContent = "No bank linked";
+    $("wAccts").textContent = "Tap your photo at the top > Banking to link one (view only).";
+    return;
+  }
+  $("wTotal").textContent = money(data.reduce((t, a) => t + Number(a.balance || 0), 0));
+  $("wAccts").textContent = `${data.length} account${data.length === 1 ? "" : "s"} · tap to see them`;
+  $("wMoney").addEventListener("click", open(() => openBankList(data)));
+}
+
 // ---------- board ----------
-async function loadBoard() {
+async function loadBoard() {   // P67: "Back" from a page opened in the Wallet returns to the Wallet
+  if (fromWallet) return showWallet();
+  return loadBoardPage();
+}
+async function loadBoardPage() {
   const today = localISO();
   const monthStart = today.slice(0, 8) + "01";
   const n = new Date(); const next = new Date(n.getFullYear(), n.getMonth() + 1, 1);
@@ -288,10 +376,13 @@ async function loadBoard() {
 let walletFront = null;
 const CARD_COLORS = [["#0C447C", "#E6F1FB", "#B5D4F4"], ["#2C2C2A", "#F1EFE8", "#B4B2A9"], ["#085041", "#E1F5EE", "#9FE1CB"],
   ["#3C3489", "#EEEDFE", "#CECBF6"], ["#633806", "#FAEEDA", "#FAC775"], ["#72243E", "#FBEAF0", "#F4C0D1"]];
+// P69: the color means something - red late, amber due within 3 days, grey autopay, blue coming up
 function cardColors(i) {
-  if (daysUntil(i.due) < 0) return ["#A32D2D", "#FCEBEB", "#F7C1C1"];
-  let h = 0; for (const c of i.name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return CARD_COLORS[h % CARD_COLORS.length];
+  const d = daysUntil(i.due);
+  if (!i.paid && d < 0) return ["#A32D2D", "#FCEBEB", "#F7C1C1"];
+  if (i.info?.autopay) return ["#3A3F48", "#E6E8EC", "#B9BFC9"];
+  if (!i.paid && d <= 3) return ["#8A5A0B", "#FDF1DC", "#F5D49A"];
+  return CARD_COLORS[0];
 }
 // P34: same bill = same name (and same owner for personal bills)
 function groupKey(i) {
@@ -1116,19 +1207,27 @@ $("noteForm").addEventListener("submit", async (e) => {
   loadNotes();
 });
 
+// P68: notes look like Post-it notes - each person's in a light version of their own color
+function postitColor(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || "").trim());
+  if (!m) return "#F7D774";
+  const n = parseInt(m[1], 16), mix = (c) => Math.round(c + (255 - c) * 0.6);
+  return `rgb(${mix(n >> 16)}, ${mix((n >> 8) & 255)}, ${mix(n & 255)})`;
+}
 async function loadNotes() {
   const { data, error } = await db.from("notes").select("id,body,pinned,private,created_at,author_id,to_member,seen_at").order("pinned", { ascending: false }).order("created_at", { ascending: false }).limit(40);
   if (error) { $("noteList").innerHTML = `<div class="card sub">Couldn't load notes.</div>`; return; }
-  $("noteList").innerHTML = (data || []).map((n) => {
+  $("noteList").className = "notegrid";
+  $("noteList").innerHTML = (data || []).map((n, k) => {
     const a = people[n.author_id];
     const to = n.to_member ? people[n.to_member]?.display_name ?? "?" : "Everyone";
     const when = n.pinned ? "Pinned" : new Date(n.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
     const mine = n.author_id === me.id || member?.role === "admin";
-    return `<div class="card"><div class="note-head"><span style="color:${esc(a?.color ?? "#A7ADB8")};font-weight:700">${esc(a?.display_name ?? "Someone")} → ${esc(to)}${n.private ? " 🔒" : ""}</span>
+    return `<div class="pnote" style="background:${postitColor(a?.color)};transform:rotate(${k % 2 ? 1.2 : -1.2}deg)"><div class="note-head"><span style="font-weight:800;text-transform:uppercase">${esc(a?.display_name ?? "Someone")} → ${esc(to)}${n.private ? " 🔒" : ""}</span>
       <span class="sub" style="margin:0">${when}</span></div><div class="note-body">${esc(n.body)}</div>
       ${n.seen_at ? `<div class="sub paid" style="margin-top:6px">Seen on TV ✓ · ${new Date(n.seen_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })} — no longer shown on the TV</div>` : ""}
       ${mine ? `<button class="chip" data-del="${n.id}" style="margin-top:10px;border:0;min-height:32px">Delete</button>` : ""}</div>`;
-  }).join("") || `<div class="card sub">No notes yet.</div>`;
+  }).join("") || `<div class="card sub" style="grid-column:1/-1">No notes yet.</div>`;
   document.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
     if (!confirm("Delete this note?")) return;
     await db.from("notes").delete().eq("id", b.dataset.del);
@@ -2137,8 +2236,9 @@ function openBusinesses() {
 const receiptPicker = Object.assign(document.createElement("input"), { type: "file", accept: "image/*,application/pdf" });
 receiptPicker.addEventListener("change", () => { const f = receiptPicker.files[0]; receiptPicker.value = ""; if (f) newReceipt(f); });
 function showBoardTab() {
-  document.querySelectorAll("nav button[data-tab]").forEach((x) => x.classList.toggle("on", x.dataset.tab === "board"));
-  ["board", "bills", "notes", "me"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== "board"));
+  const on = fromWallet ? "wallet" : "board";   // P67: pages opened from the Wallet keep the Wallet lit
+  document.querySelectorAll("nav button[data-tab]").forEach((x) => x.classList.toggle("on", x.dataset.tab === on));
+  ["board", "bills", "notes", "wallet", "me"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== "board"));
 }
 async function ensureSpendData() { if (!spendState.ctx) await loadSpendData(0); }
 async function newReceipt(file) {
@@ -2645,6 +2745,15 @@ async function loadBills() {
     const host = String(b.website || url).replace(/^(https?:\/\/)?(www\.)?/i, "").split("/")[0];
     return `<a class="hlink" href="${esc(url)}" target="_blank" rel="noopener" style="display:inline-block;margin-top:8px">🌐 Open website${host ? ` (${esc(host)})` : ""}</a>`;
   };
+  // P69: rubber stamp on each invoice card
+  const stamp = (b) => {
+    const d = daysUntil(b.due_date);
+    if (b.paid) return `<span class="stamp paid">PAID</span>`;
+    if (d < 0) return `<span class="stamp late">LATE</span>`;
+    if (b.autopay) return `<span class="stamp auto">AUTOPAY</span>`;
+    if (d <= 3) return `<span class="stamp soon">SOON</span>`;
+    return "";
+  };
   // P46: small cards - one tap shows who's paid, a double tap opens the bill
   const billRow = (b) => {
     const who = (byBill[b.id] || []).map((s) => people[s.member_id]?.display_name).filter(Boolean);
@@ -2653,7 +2762,7 @@ async function loadBills() {
     const paidN = (byBill[b.id] || []).filter((s) => s.paid).length;
     return `<div class="card bcard" data-bc="${b.id}" data-bk="h" style="cursor:pointer;padding:12px 14px">
       <div class="row">${logoTile(b)}
-      <div class="grow"><div class="name">${esc(b.name)}${prTag(b)}</div>
+      <div class="grow"><div class="name">${esc(b.name)}${prTag(b)}${stamp(b)}</div>
       <div class="sub ${cls}" style="margin:0">${b.paid ? "Paid ✓" : dueLabel(b.due_date)}${who.length ? ` · ${paidN} of ${who.length} paid` : ""}</div></div>
       <div class="amt">${money(b.amount)}</div></div>
       <div class="bdetail${openCards.has(b.id) ? "" : " hidden"}">
@@ -2690,7 +2799,7 @@ async function loadBills() {
     g.sort((a, b) => a.due_date.localeCompare(b.due_date));
     const total = g.reduce((t, b) => t + Number(b.amount || 0), 0);
     const late = daysUntil(g[0].due_date) < 0;
-    return `<div class="card bcard" data-bc="${g[0].id}" data-bk="h" style="cursor:pointer;padding:12px 14px"><div class="row">${logoTile(g[0])}<div class="grow"><div class="name">${esc(g[0].name)}${prTag(g[0])}</div>
+    return `<div class="card bcard" data-bc="${g[0].id}" data-bk="h" style="cursor:pointer;padding:12px 14px"><div class="row">${logoTile(g[0])}<div class="grow"><div class="name">${esc(g[0].name)}${prTag(g[0])}${stamp(g[0])}</div>
       <div class="sub ${late ? "late" : "soon"}" style="margin:0">${g.length} unpaid · oldest ${esc(dueLabel(g[0].due_date))}</div></div>
       <div class="amt">${money(total)}</div></div><div class="bdetail${openCards.has(g[0].id) ? "" : " hidden"}">` +
       g.map((b) => {
@@ -2717,7 +2826,7 @@ async function loadBills() {
     const cls = b.paid ? "paid" : d < 0 ? "late" : d <= 7 ? "soon" : "";
     return `<div class="card bcard" data-bc="${b.id}" data-bk="p" style="cursor:pointer;padding:12px 14px">
       <div class="row">${logoTile(b)}
-      <div class="grow"><div class="name">${esc(b.name)}${prTag(b)}</div>
+      <div class="grow"><div class="name">${esc(b.name)}${prTag(b)}${stamp(b)}</div>
       <div class="sub ${cls}" style="margin:0">${b.paid ? "Paid ✓" : dueLabel(b.due_date)}${(helpsByBill[b.id] || []).length ? " · payments received" : ""}</div></div>
       <div class="amt">${money(b.amount)}</div></div>
       <div class="bdetail${openCards.has(b.id) ? "" : " hidden"}">
@@ -2735,7 +2844,7 @@ async function loadBills() {
     g.sort((a, b) => a.due_date.localeCompare(b.due_date));
     const total = g.reduce((t, b) => t + Number(b.amount || 0), 0);
     const late = daysUntil(g[0].due_date) < 0;
-    return `<div class="card bcard" data-bc="${g[0].id}" data-bk="p" style="cursor:pointer;padding:12px 14px"><div class="row">${logoTile(g[0])}<div class="grow"><div class="name">${esc(g[0].name)}${prTag(g[0])}</div>
+    return `<div class="card bcard" data-bc="${g[0].id}" data-bk="p" style="cursor:pointer;padding:12px 14px"><div class="row">${logoTile(g[0])}<div class="grow"><div class="name">${esc(g[0].name)}${prTag(g[0])}${stamp(g[0])}</div>
       <div class="sub ${late ? "late" : "soon"}" style="margin:0">${g.length} unpaid · oldest ${esc(dueLabel(g[0].due_date))}</div></div>
       <div class="amt">${money(total)}</div></div><div class="bdetail${openCards.has(g[0].id) ? "" : " hidden"}">` +
       g.map((b) => `<div data-pedit="${b.id}" style="cursor:pointer;border-top:1px solid rgba(255,255,255,.08);margin-top:10px;padding-top:8px">

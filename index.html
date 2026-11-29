@@ -28,6 +28,17 @@
   .ptag.must { background: rgba(255,90,90,.18); color: #FF8A80; }
   .ptag.want { background: rgba(242,193,78,.18); color: #F2C14E; }
   .bcard .logo { width: 40px; height: 40px; }
+  /* P69: bills look like paper invoices with a status stamp */
+  .bcard { background:#F5F2EA !important; color:#24211B; border-radius:6px; box-shadow:0 6px 16px rgba(0,0,0,.4); margin-bottom:12px; }
+  .bcard .sub { color:#6B655A; } .bcard .late { color:#B3261E; } .bcard .soon { color:#8F5A00; } .bcard .paid { color:#3F6B46; }
+  .bcard a, .bcard .hlink { color:#2F5FC4; }
+  .bcard .chip { background:#E7E1D3; color:#3A352C; }
+  .bcard .chip[style*="--accent"] { color:#2F5FC4 !important; }
+  .bcard .bdetail { border-top:1px dashed #B9B2A3; margin-top:10px; padding-top:4px; }
+  .bcard [style*="--paid"] { color:#3F6B46 !important; }
+  .bcard .ptag.must { background:rgba(179,38,30,.1); color:#B3261E; } .bcard .ptag.want { background:rgba(242,193,78,.3); color:#7A4D00; }
+  .stamp { display:inline-block; font-size:11px; font-weight:800; letter-spacing:1px; padding:1px 6px; border:2px solid; border-radius:4px; margin-left:8px; vertical-align:2px; }
+  .stamp.late { color:#C62828; transform:rotate(-6deg); } .stamp.soon { color:#A86A00; } .stamp.auto { color:#2E7D4F; transform:rotate(4deg); } .stamp.paid { color:#3F6B46; }
 
   .drawer > summary { list-style: none; display: flex; align-items: center; gap: 14px; padding: 14px 16px; cursor: pointer; }
   .drawer > summary::-webkit-details-marker { display: none; }
@@ -50,8 +61,10 @@
   .bar { height:10px; background: var(--line); border-radius:5px; overflow:hidden; margin-top:10px; }
   .bar > div { height:10px; }
   nav { position: fixed; bottom:0; left:0; right:0; z-index:20; transform: translateZ(0); background: rgba(16,18,22,.97); border-top:1px solid var(--line); display:flex; padding-bottom: env(safe-area-inset-bottom); }
-  nav button { flex:1; background:none; border:0; color:var(--muted); padding: 12px 0 14px; font-size: 13px; font-weight:600; min-height:56px; }
-  nav button.on { color: var(--text); }
+  nav button { flex:1; background:none; border:0; color:var(--muted); padding: 8px 0 10px; font-size: 11px; font-weight:600; min-height:56px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; }
+  nav button svg.ni { width:26px; height:26px; transition: transform .15s; }
+  nav button.on { color: var(--accent); }
+  nav button.on svg.ni { transform: scale(1.12); }
   nav button.navplus { flex:0 0 68px; height:68px; min-height:0; margin:-22px 6px 6px; padding:0; border-radius:34px; background:var(--accent); display:flex; align-items:center; justify-content:center; box-shadow:0 4px 14px rgba(0,0,0,.45); border:4px solid var(--bg); }
   input, textarea, select { width:100%; background: var(--card); color: var(--text); border:1px solid var(--line); border-radius:12px; padding: 12px 14px; font-size:16px; font-family: inherit; }
   textarea { min-height: 90px; resize: vertical; }
@@ -108,6 +121,83 @@
   .avatar.photo { color: transparent; background-size: cover; background-position: center; }
   .check { display:flex; align-items:center; gap:10px; margin-top:12px; color: var(--text); font-size:15px; }
   .check input { width:22px; height:22px; }
+  .wtiles { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; }
+  .wtile { background: var(--panel); border:0; border-radius:16px; padding:14px; color: var(--text); text-align:left; display:flex; flex-direction:column; gap:6px; min-height:96px; font-family:inherit; cursor:pointer; }
+  .wtile svg { width:26px; height:26px; flex:none; }
+  .wtile b { font-size:15px; } .wtile span { font-size:12px; color: var(--muted); }
+  .postit { background:#F7D774; color:#3A2C08; border-radius:3px 3px 3px 22px; padding:16px; margin-bottom:12px; box-shadow:0 8px 18px rgba(0,0,0,.45); }
+  .postit label, .postit .check label { color:#5A4510 !important; font-weight:700; }
+  .postit input, .postit textarea, .postit select { background:#FBE7A3; color:#3A2C08; border-color:#C9A63E; }
+  .postit .btn { background:#3A2C08; color:#F7D774; }
+  .postit .err { color:#9B1C1C; }
+  .notegrid { display:grid; grid-template-columns:1fr 1fr; gap:14px; align-items:start; }
+  .pnote { border-radius:3px 3px 3px 18px; padding:12px; color:#2B2318; box-shadow:0 6px 14px rgba(0,0,0,.4); overflow-wrap:anywhere; }
+  .pnote .note-head { flex-direction:column; gap:2px; font-size:11px; letter-spacing:.5px; }
+  .pnote .note-body { font-size:15px; line-height:1.35; }
+  .pnote .sub { color:rgba(43,35,24,.75); }
+  .pnote .chip { background:rgba(0,0,0,.12); color:#2B2318; }
+  .pnote .paid { color:#2E5E3A; }
+  .wmoney { background:#15241D; border-radius:18px; padding:16px; cursor:pointer; }
+  /* P70: Look & colors - each person picks one on their own phone (Profile & settings) */
+  header { background: color-mix(in srgb, var(--bg) 95%, transparent); }
+  nav { background: color-mix(in srgb, var(--bg) 97%, transparent); }
+  nav button.navplus { border-color: var(--bg); }
+  /* P71: three leathers - brown, red, green; they share one recipe and differ only in these colors */
+  body[data-theme="leather"] { --bg:#4B2D19; --panel:#5E3A21; --card:#6B4528; --line:#80583A; --text:#F6EAD3; --muted:#DCC6A2; --accent:#D9B26F;
+    --lA:#74492A; --lB:#4B2D19; --pA:#5E3A21; --pB:#47291A; --nA:#3E2414; --nB:#2C190D; --hd:rgba(62,36,20,.93); }
+  body[data-theme="leather-red"] { --bg:#561714; --panel:#6E2420; --card:#7C2C27; --line:#93443C; --text:#F8E6DC; --muted:#E6C3B6; --accent:#E3B26A;
+    --lA:#8A2E2A; --lB:#561714; --pA:#6E2420; --pB:#521815; --nA:#451210; --nB:#300B09; --hd:rgba(69,18,16,.93); }
+  body[data-theme="leather-green"] { --bg:#173322; --panel:#24462E; --card:#2C5236; --line:#3E6A4A; --text:#EAF3E4; --muted:#BFD6BB; --accent:#D9B26F;
+    --lA:#2F5A3A; --lB:#173322; --pA:#24462E; --pB:#1A3423; --nA:#15291B; --nB:#0D1C12; --hd:rgba(21,41,27,.93); }
+  /* P72: every look is leather now - black, navy and saddle tan join brown, red and green */
+  body[data-theme="leather-black"] { --bg:#1C1918; --panel:#2A2624; --card:#332E2B; --line:#4A433E; --text:#F1EBE3; --muted:#CFC5B8; --accent:#D9B26F;
+    --lA:#3A3633; --lB:#161413; --pA:#2A2624; --pB:#1C1918; --nA:#151312; --nB:#0B0A09; --hd:rgba(21,19,18,.93); }
+  body[data-theme="leather-navy"] { --bg:#18243B; --panel:#22324F; --card:#2A3B5B; --line:#3D5075; --text:#EAF0FA; --muted:#C0CDE3; --accent:#D9B26F;
+    --lA:#2B3F63; --lB:#121D33; --pA:#22324F; --pB:#18243B; --nA:#111B2E; --nB:#0A111E; --hd:rgba(17,27,46,.93); }
+  body[data-theme="leather-tan"] { --bg:#7A4A22; --panel:#8E5C2F; --card:#9A6838; --line:#B07A44; --text:#FFF6E6; --muted:#F6E2C2; --accent:#F5D9A0;
+    --lA:#B07A44; --lB:#7A4A22; --pA:#8E5C2F; --pB:#704420; --nA:#5A3517; --nB:#40240F; --hd:rgba(90,53,23,.93); }
+  /* P75: real leather photos behind everything (Mike's pictures; black + navy from the free ambientCG Leather032).
+     A fixed layer so it never stretches with long pages; --shade darkens bright ones so the text stays readable. */
+  body[data-theme="leather"] { --img:url("leather_brown.jpg"); --shade:.22; }
+  body[data-theme="leather-chocolate"] { --bg:#2A1E16; --panel:#3A2A1F; --card:#463326; --line:#5E4636; --text:#F3E8DA; --muted:#D4C2AC; --accent:#D9B26F;
+    --lA:#3A2A1F; --lB:#1E150F; --pA:#3A2A1F; --pB:#2A1E16; --nA:#251A12; --nB:#160F0A; --hd:rgba(37,26,18,.93); --img:url("leather_chocolate.jpg"); --shade:.05; }
+  body[data-theme="leather-tan"] { --img:url("leather_tan.jpg"); --shade:.34; }
+  body[data-theme="leather-black"] { --img:url("leather_black.jpg"); --shade:0; }
+  body[data-theme="leather-navy"] { --img:url("leather_navy.jpg"); --shade:.12; }
+  body[data-theme="leather-red"] { --img:url("leather_maroon.jpg"); --shade:.2; }
+  body[data-theme="leather-green"] { --img:url("leather_green.jpg"); --shade:.42; }
+  body[data-theme^="leather"] { --amber:#FFD27A; --red:#FFB4A8; --paid:#E3D3B8; background: var(--lB); }
+  body[data-theme^="leather"]::before { content:""; position:fixed; inset:0; z-index:-1; pointer-events:none;
+    background: linear-gradient(rgba(0,0,0,var(--shade)), rgba(0,0,0,var(--shade))), var(--img) center / cover no-repeat, var(--lB); }
+  /* P77: the top and bottom bars are a darker piece of leather sewn on (Mike's seam photo): slim chained double
+     saddle stitch in a pressed channel (stitch_top.svg / stitch_bottom.svg), a rolled edge that catches the light,
+     a black crack where the pieces meet, and a real shadow falling onto the leather underneath */
+  body[data-theme^="leather"] header { padding-bottom: 34px; margin-bottom: 10px;
+    background: url("stitch_top.svg") repeat-x 0 calc(100% + 1px),
+      linear-gradient(to bottom, rgba(0,0,0,0) calc(100% - 6px), rgba(255,226,182,.18) calc(100% - 4px), rgba(255,226,182,.04) calc(100% - 3px), rgba(0,0,0,.85) calc(100% - 1px)),
+      linear-gradient(rgba(0,0,0,.42), rgba(0,0,0,.52)), var(--img) center / cover fixed, var(--nA);
+    box-shadow: 0 2px 0 rgba(0,0,0,.85), 0 4px 5px rgba(0,0,0,.65), 0 10px 16px rgba(0,0,0,.4); }
+  body[data-theme^="leather"] nav { padding-top: 30px;
+    background: url("stitch_bottom.svg") repeat-x 0 -1px,
+      linear-gradient(to top, rgba(0,0,0,0) calc(100% - 6px), rgba(255,226,182,.18) calc(100% - 4px), rgba(255,226,182,.04) calc(100% - 3px), rgba(0,0,0,.85) calc(100% - 1px)),
+      linear-gradient(rgba(0,0,0,.48), rgba(0,0,0,.58)), var(--img) center / cover fixed, var(--nB);
+    border-top: 0; box-shadow: 0 -2px 0 rgba(0,0,0,.85), 0 -4px 5px rgba(0,0,0,.65), 0 -10px 16px rgba(0,0,0,.4); }
+  body[data-theme^="leather"] nav button.navplus { border-color: var(--nB); }
+  body[data-theme^="leather"] .card:not(.bcard), body[data-theme^="leather"] .drawer, body[data-theme^="leather"] .wtile, body[data-theme^="leather"] .wmoney, body[data-theme^="leather"] .tile {
+    background: rgba(0,0,0,.34); outline: 2px dashed rgba(243,217,164,.45); outline-offset: -6px; box-shadow: 0 3px 8px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,214,160,.15); }
+  body[data-theme^="leather"] .tile-late { background: rgba(122,26,20,.62); }
+  body[data-theme^="leather"] .btn:not(.ghost) { color: var(--nB); }
+  body[data-theme^="leather"] h1 { color: var(--text); text-shadow: 0 -1px 0 rgba(0,0,0,.45); }
+  /* P78: aged bronze buttons on the bottom bar (Mike's set: art/buttons/mike) */
+  nav img.ni.bronze { width:40px; height:40px; filter: brightness(.82) drop-shadow(0 2px 2px rgba(0,0,0,.6)); transition: transform .15s, filter .15s; }
+  nav button.on img.ni.bronze { transform: translateY(-2px) scale(1.12); filter: brightness(1.08) drop-shadow(0 0 6px rgba(255,200,120,.45)) drop-shadow(0 3px 3px rgba(0,0,0,.6)); }
+  nav button.navplus, body[data-theme^="leather"] nav button.navplus { background: none; border: 0; box-shadow: none; }
+  nav button.navplus img { width:68px; height:68px; display:block; filter: drop-shadow(0 4px 5px rgba(0,0,0,.7)); }
+  nav button.navplus:active img { transform: scale(.94); }
+  .themes { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:6px; }
+  .themebtn { border:2px solid transparent; border-radius:14px; padding:10px; color:inherit; font-family:inherit; font-size:14px; font-weight:600; text-align:left; display:flex; flex-direction:column; gap:8px; cursor:pointer; min-height:44px; }
+  .themebtn.on { border-color: var(--accent); }
+  .themebtn i { display:flex; gap:4px; } .themebtn i b { width:18px; height:18px; border-radius:9px; display:inline-block; }
 </style>
 </head>
 <body>
@@ -154,13 +244,13 @@
 <section id="app" class="hidden">
   <header>
     <div><h1 id="hello">Family Billboard</h1><div class="sub" id="today"></div></div>
-    <button class="avatar" id="me" aria-label="Your account"></button>
+    <button class="avatar" id="me" aria-label="My profile and settings" title="Profile & settings"></button>
   </header>
 
   <main id="tab-board"></main>
   <main id="tab-notes" class="hidden">
     <h2>New note</h2>
-    <div class="card">
+    <div class="postit">
       <form id="noteForm">
         <label for="noteTo" style="margin-top:0">To</label>
         <select id="noteTo"></select>
@@ -168,7 +258,7 @@
         <textarea id="noteBody" maxlength="400" required></textarea>
         <div class="check"><input type="checkbox" id="notePin"><label for="notePin" style="margin:0;color:var(--text)">Pin to the top</label></div>
         <div class="check"><input type="checkbox" id="notePrivate"><label for="notePrivate" style="margin:0;color:var(--text)">Private (only you and them)</label></div>
-        <button class="btn" type="submit">Post note</button>
+        <button class="btn" type="submit">Stick it on the board</button>
         <div class="err" id="noteErr"></div>
       </form>
     </div>
@@ -274,7 +364,9 @@
       </div>
     </div>
   </main>
+  <main id="tab-wallet" class="hidden"><div id="walletPage"></div></main>
   <main id="tab-me" class="hidden">
+    <div class="row" style="margin:4px 0 12px"><button class="chip" id="meBack" style="border:0;min-height:40px;padding:0 14px;font-size:14px">‹ Back</button><h2 style="margin:0">Profile &amp; settings</h2></div>
     <!-- P45: the Me page is three drawers - tap a heading to open or close it -->
     <details class="drawer" id="dProfile">
       <summary><div id="meSmall" class="avatar" style="width:46px;height:46px;border-radius:23px;font-size:19px;background-size:cover;background-position:center"></div>
@@ -300,6 +392,13 @@
       <div class="err" id="profErr"></div>
         <div class="sub" id="meEmail" style="margin-top:14px"></div><div class="sub" id="meRole"></div>
         <button class="btn ghost" id="signOut">Sign out</button>
+      </div>
+    </details>
+    <details class="drawer" id="dLook">
+      <summary><div class="dicon">🎨</div><div class="grow"><div class="dtitle">Look &amp; colors</div><div class="sub" style="margin:0" id="lookLine">Brown</div></div><span class="chev">›</span></summary>
+      <div class="dbody">
+        <div class="sub">Only this phone changes. The TV keeps its own look (✱ on the TV remote).</div>
+        <div class="themes" id="themes"></div>
       </div>
     </details>
     <details class="drawer" id="dSettings">
@@ -369,22 +468,19 @@
         </div>
       </div>
     </details>
-    <p class="sub center" style="margin-top:24px">Family Billboard phone app · version P65</p>
+    <p class="sub center" style="margin-top:24px">Family Billboard phone app · version P78</p>
   </main>
 
   <div id="viewer" class="hidden"></div>
   <nav>
-    <button data-tab="board" class="on">Home</button>
-    <button data-tab="bills">Bills</button>
-    <button id="navReceipt" class="navplus" aria-label="Add a receipt" title="Add a receipt"><svg viewBox="0 0 48 48" width="34" height="34" aria-hidden="true">
-      <path d="M12 5h24v38l-4-3-4 3-4-3-4 3-4-3-4 3z" fill="#fff" stroke="#101216" stroke-width="2" stroke-linejoin="round"/>
-      <path d="M17 13h14M17 18h10" stroke="#9AA3B2" stroke-width="2" stroke-linecap="round"/>
-      <circle cx="33" cy="33" r="9" fill="#101216"/><path d="M33 28v10M28 33h10" stroke="#7FA8F9" stroke-width="3" stroke-linecap="round"/></svg></button>
-    <button data-tab="notes">Notes</button>
-    <button data-tab="me">Me</button>
+    <button data-tab="board" class="on"><img class="ni bronze" src="btn_home.png" alt="" width="40" height="40">Home</button>
+    <button data-tab="bills"><img class="ni bronze" src="btn_bills.png" alt="" width="40" height="40">Bills</button>
+    <button id="navReceipt" class="navplus" aria-label="Add a receipt" title="Add a receipt"><img src="btn_receipt.png" alt="" width="68" height="68"></button>
+    <button data-tab="notes"><img class="ni bronze" src="btn_notes.png" alt="" width="40" height="40">Notes</button>
+    <button data-tab="wallet"><img class="ni bronze" src="btn_wallet.png" alt="" width="40" height="40">Wallet</button>
   </nav>
 </section>
 
-<script type="module" src="app.js?v=P65"></script>
+<script type="module" src="app.js?v=P78"></script>
 </body>
 </html>
