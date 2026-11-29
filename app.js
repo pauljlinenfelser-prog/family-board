@@ -2124,7 +2124,8 @@ async function newReceipt(file) {
     const { data, error } = await db.from("receipt_inbox").insert({ path, receipt_date: localISO(new Date()) }).select("*").single();
     if (error) throw error;
     await ensureSpendData();
-    openReceiptForm(data, isPdf ? null : URL.createObjectURL(body));
+    await openReceiptForm(data, isPdf ? null : URL.createObjectURL(body));
+    readReceiptPhoto(data);   // P61: fill in store / date / total from the photo
   } catch (err) {
     $("tab-board").innerHTML = `<h2>New receipt</h2><div class="err">Couldn't save it: ${esc(err.message || String(err))}</div><button class="btn ghost" id="rcfBack">Back</button>`;
     $("rcfBack").addEventListener("click", loadBoard);
@@ -2146,6 +2147,35 @@ function receiptCandidates(total, day) {
   return { exact: exact.sort((a, b) => near(a) - near(b)), others: list.filter((t) => !exact.includes(t)).sort((a, b) => near(a) - near(b)).slice(0, 12), taken };
 }
 let rcForm = null;
+// P61: the server reads the photo (Claude) and sends back store, date, total and a few words on what was bought.
+// Only fills boxes the person hasn't typed in yet; they check it and tap Save as before.
+async function readReceiptPhoto(rec) {
+  if (!rcForm || rcForm.rec !== rec) return;
+  rcForm.reading = "Reading the receipt…";
+  redrawReceiptForm();
+  let res;
+  try {
+    const { data, error } = await db.functions.invoke("notify", { body: { type: "readreceipt", id: rec.id } });
+    res = error ? { error: "Couldn't read it" } : data;
+  } catch { res = { error: "Couldn't read it" }; }
+  if (!rcForm || rcForm.rec !== rec) return;   // they already left this page
+  if (res?.error) { rcForm.reading = res.error + " - type it in below."; redrawReceiptForm(); return; }
+  keepReceiptForm?.();
+  if (res.store && !rec.store) rec.store = res.store;
+  if (res.total && !(Number(rec.total) > 0)) rec.total = res.total;
+  if (res.receipt_date && !rcForm.dateTyped) rec.receipt_date = res.receipt_date;
+  if (res.summary && !rec.note) rec.note = res.summary;
+  rcForm.reading = "✓ Read from the photo - please check it.";
+  rcForm.auto = true;
+  if (rcForm.pick && rcForm.pick !== "cash") rcForm.pick = null;
+  redrawReceiptForm();
+}
+let keepReceiptForm = null;
+function redrawReceiptForm() {
+  if (!rcForm || !$("rfSave")) return;
+  keepReceiptForm?.();
+  const y = window.scrollY; drawReceiptForm(); window.scrollTo(0, y);
+}
 async function openReceiptForm(rec, localUrl) {
   await ensureSpendData();
   rcForm = { rec, pick: rec.status === "matched" ? rec.account_id + "|" + rec.tx_id : rec.status === "cash" ? "cash" : null, img: localUrl, auto: rec.status === "waiting" };
@@ -2170,6 +2200,7 @@ function drawReceiptForm() {
   $("tab-board").innerHTML = `<h2>${r.status === "waiting" && !r.store && !r.total ? "New receipt" : "Receipt"}</h2>
     ${f.img ? `<img src="${esc(f.img)}" alt="receipt" style="width:100%;max-height:280px;object-fit:contain;border-radius:10px;background:#000">` : `<div class="card sub">📄 PDF receipt saved</div>`}
     <div class="sub" style="margin:8px 0 0;color:var(--paid)">✓ Saved. Fill in what you can - the total is what finds the bank charge.</div>
+    ${f.reading ? `<div class="sub" style="margin:4px 0 0;${/^✓/.test(f.reading) ? "color:var(--paid)" : /…$/.test(f.reading) ? "" : "color:#F2C14E"}">${esc(f.reading)}</div>` : ""}
     <label class="sub" style="display:block;margin-top:10px">Total paid ($)</label><input id="rfTotal" inputmode="decimal" value="${r.total ?? ""}" placeholder="42.18">
     <div class="row" style="gap:8px"><div class="grow"><label class="sub" style="display:block;margin-top:10px">Date on the receipt</label><input type="date" id="rfDate" value="${r.receipt_date || ""}"></div>
       <div class="grow"><label class="sub" style="display:block;margin-top:10px">Store</label><input id="rfStore" maxlength="120" value="${esc(r.store || "")}" placeholder="Meijer"></div></div>
@@ -2194,9 +2225,10 @@ function drawReceiptForm() {
     if ($("rfTax")) r.tax_category = $("rfTax").value || null;
     const sel = document.querySelector('input[name="rcPick"]:checked'); f.pick = sel ? sel.value : f.pick;
   };
+  keepReceiptForm = keep;
   const redraw = () => { keep(); f.auto = true; if (f.pick && f.pick !== "cash") f.pick = null; const y = window.scrollY; drawReceiptForm(); window.scrollTo(0, y); };
   $("rfTotal").addEventListener("change", redraw);
-  $("rfDate").addEventListener("change", redraw);
+  $("rfDate").addEventListener("change", () => { f.dateTyped = true; redraw(); });
   $("rfUse").addEventListener("change", async () => {
     keep();
     const fields = await pickUse($("rfUse").value, null);
