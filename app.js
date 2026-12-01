@@ -265,6 +265,84 @@ async function fillWalletPhoto() {
   if (url && $("wPhoto")) $("wPhoto").style.backgroundImage = `url("${url}")`;
 }
 
+// ---------- P87: turn a bank charge into a repeating bill or a budget ----------
+const chargeLookup = new Map();
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("[data-cact]");
+  if (!a) return;
+  e.preventDefault();
+  e.stopPropagation();
+  chargeActions(chargeLookup.get(a.dataset.cact));
+}, true);
+function storeName(t) {
+  const p = String(t.payee || "").trim();
+  if (p) return p.slice(0, 40);
+  return merchantKey(t).replace(/\b\w/g, (c) => c.toUpperCase()).slice(0, 40) || "Bill";
+}
+async function chargeActions(t) {
+  if (!t) return;
+  try { await ensureSpendData(); } catch { /* categories just start at Other */ }
+  const st = spendState, budgets = st.budgets || {};
+  const cat0 = st.ctx ? spendCategory(t, st.ctx) : "Other";
+  const amt = Math.abs(Number(t.amount));
+  const name = storeName(t);
+  const d = t.posted ? new Date(t.posted) : new Date();
+  const nextDue = localISO(new Date(d.getFullYear(), d.getMonth() + 1, Math.min(d.getDate(), 28)));
+  const cats = SPEND_ALL.filter((c) => !["Money in", "Transfers & Cash App", "Not spending"].includes(c));
+  const sugg = (c) => String(Math.ceil((Number(budgets[c] || 0) + amt) * 100) / 100);
+  document.getElementById("cactSheet")?.remove();
+  const bg = document.createElement("div");
+  bg.id = "cactSheet";
+  bg.className = "sheetbg";
+  bg.innerHTML = `<div class="sheet">
+    <div class="row"><div class="grow"><div class="name">${esc(name)}</div><div class="sub" style="margin:0">${money(amt)} · ${esc(fmtDate(localISO(d)))}</div></div>
+      <button class="chip" id="cactX" style="border:0;min-height:40px;padding:0 14px">✕</button></div>
+    <h3 style="margin:18px 0 6px">Make it a repeating bill</h3>
+    <div class="sub">Opens the bill form already filled in (monthly, next due ${esc(fmtDate(nextDue))}) - check it and save.</div>
+    <button class="btn" id="cactMine">My bill</button>
+    ${canManage() ? `<button class="btn ghost" id="cactHouse">Household bill (split with the family)</button>` : ""}
+    <h3 style="margin:22px 0 6px">Add it to a budget</h3>
+    <label for="cactCat" style="margin-top:4px">Category</label>
+    <select id="cactCat">${cats.map((c) => `<option ${c === cat0 ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
+    <label for="cactAmt">Monthly budget</label>
+    <input id="cactAmt" inputmode="decimal" value="${esc(sugg(cat0))}">
+    <div class="sub" id="cactNow"></div>
+    <button class="btn" id="cactBud">Save the budget</button>
+    <div class="err" id="cactErr"></div></div>`;
+  document.body.appendChild(bg);
+  const close = () => bg.remove();
+  const paintNow = () => {
+    const c = $("cactCat").value;
+    $("cactNow").textContent = budgets[c] !== undefined ? `Your ${c} budget now: ${money(budgets[c])} - this adds ${money(amt)}.` : `No ${c} budget yet - this starts one at ${money(amt)}.`;
+  };
+  paintNow();
+  bg.addEventListener("click", (e) => { if (e.target === bg) close(); });
+  $("cactX").addEventListener("click", close);
+  $("cactCat").addEventListener("change", () => { $("cactAmt").value = sugg($("cactCat").value); paintNow(); });
+  const toBill = (bill) => {
+    close();
+    fromWallet = false;
+    document.querySelectorAll("nav button[data-tab]").forEach((x) => x.classList.toggle("on", x.dataset.tab === "bills"));
+    ["board", "bills", "notes", "wallet", "me"].forEach((tb) => $("tab-" + tb).classList.toggle("hidden", tb !== "bills"));
+    openEditor(bill, []);
+    window.scrollTo(0, 0);
+  };
+  $("cactMine").addEventListener("click", () => toBill({ owner_id: me.id, show_on_board: true, name, amount: amt, due_date: nextDue, repeat_kind: "monthly" }));
+  $("cactHouse")?.addEventListener("click", () => toBill({ name, amount: amt, due_date: nextDue, repeat_kind: "monthly" }));
+  $("cactBud").addEventListener("click", async () => {
+    const c = $("cactCat").value, n = Number(String($("cactAmt").value).replace(/[$,\s]/g, ""));
+    if (!(n > 0)) return ($("cactErr").textContent = "Type the monthly amount.");
+    $("cactBud").disabled = true;
+    const { error } = await db.from("bank_budgets").upsert({ member_id: me.id, category: c, amount: Math.round(n * 100) / 100, updated_at: new Date().toISOString() }, { onConflict: "member_id,category" });
+    $("cactBud").disabled = false;
+    if (error) return ($("cactErr").textContent = "Couldn't save: " + error.message);
+    budgets[c] = Math.round(n * 100) / 100;
+    $("cactErr").style.color = "var(--paid)";
+    $("cactErr").textContent = `✓ ${c} budget is now ${money(budgets[c])} a month.`;
+    setTimeout(close, 1400);
+  });
+}
+
 // ---------- board ----------
 async function loadBoard() {   // P67: "Back" from a page opened in the Wallet returns to the Wallet
   if (fromWallet) return showWallet();
@@ -1776,7 +1854,8 @@ function drawSuggestBudgets() {
         <label class="row" style="padding:5px 0;border-top:1px solid rgba(255,255,255,.06);gap:8px;cursor:pointer;${sg.off.has(key(x)) ? "opacity:.55" : ""}">
           <input type="checkbox" data-sgx="${esc(key(x))}" data-sgc="${esc(c)}" ${sg.off.has(key(x)) ? "" : "checked"} style="width:auto;min-height:0;margin:0">
           <div class="grow"><div style="font-weight:600;font-size:14px">${esc(x.t.payee || x.t.description || "—")}</div>
-            <div class="sub" style="margin:0">${fmtDate(localISO(new Date(x.t.posted)))}${x.oneTime ? ` · <span style="color:#F2C14E">one-time, left out to start</span>` : ""}</div></div>
+            <div class="sub" style="margin:0">${fmtDate(localISO(new Date(x.t.posted)))}${x.oneTime ? ` · <span style="color:#F2C14E">one-time, left out to start</span>` : ""}
+              · ${(chargeLookup.set(x.t.account_id + "|" + x.t.id, x.t), "")}<a href="#" class="hlink" data-cact="${esc(x.t.account_id + "|" + x.t.id)}" style="white-space:nowrap">⊕ Bill / budget</a></div></div>
           <div class="amt" style="font-size:14px">${money(-x.t.amount)}</div></label>`).join("")}</div>` : ""}
     </div>`;
   }).join("");
@@ -1875,7 +1954,8 @@ function drawSpending() {
       <div class="sub" style="margin:0">${t.posted ? fmtDate(localISO(new Date(t.posted))) : ""}${t.pending ? " · pending" : ""}
         ${inStore ? "" : " · " + sel("data-recat", key, SPEND_ALL.map((c) => `<option ${c === spendCategory(t, ctx) ? "selected" : ""}>${c}</option>`).join(""))}
         ${inStore || Number(t.amount) > 0 ? sel("data-tuse", t.account_id + "|" + t.id, useOptions(u.src === "charge" ? useVal(u) : "", storeUse)) : ""}
-        ${(() => { const rc = (ctx.tags[t.account_id + "|" + t.id]?.receipt_paths || []).length; return Number(t.amount) < 0 ? `<a href="#" class="hlink" data-rcpt="${esc(t.account_id + "|" + t.id)}" style="white-space:nowrap">📎 ${rc ? rc + " receipt" + (rc > 1 ? "s" : "") : "Add receipt"}</a>` : ""; })()}</div></div>
+        ${(() => { const rc = (ctx.tags[t.account_id + "|" + t.id]?.receipt_paths || []).length; return Number(t.amount) < 0 ? `<a href="#" class="hlink" data-rcpt="${esc(t.account_id + "|" + t.id)}" style="white-space:nowrap">📎 ${rc ? rc + " receipt" + (rc > 1 ? "s" : "") : "Add receipt"}</a>` : ""; })()}
+        ${Number(t.amount) < 0 ? (chargeLookup.set(t.account_id + "|" + t.id, t), `<a href="#" class="hlink" data-cact="${esc(t.account_id + "|" + t.id)}" style="white-space:nowrap">⊕ Bill / budget</a>`) : ""}</div></div>
       <div class="amt" style="${Number(t.amount) > 0 ? "color:var(--paid)" : ""}">${Number(t.amount) > 0 ? "+" : "-"}${money(Math.abs(t.amount))}</div></div>`;
   };
   // inside an open category: one block per store with its remembered settings
@@ -2537,10 +2617,12 @@ async function openBankAccount(a) {
     ${a.available != null ? `<div class="sub">Available ${money(a.available)}</div>` : ""}</div><div id="txList" class="sub">Loading…</div><button class="btn ghost" data-back="1">Back</button>`;
   window.scrollTo(0, 0);
   $("tab-board").querySelector("[data-back]").addEventListener("click", loadBoard);
-  const { data } = await db.from("bank_transactions").select("id,posted,amount,description,payee,pending").eq("account_id", a.id).order("posted", { ascending: false }).limit(150);
+  const { data } = await db.from("bank_transactions").select("id,account_id,posted,amount,description,payee,pending").eq("account_id", a.id).order("posted", { ascending: false }).limit(150);
+  (data || []).forEach((t) => chargeLookup.set(t.account_id + "|" + t.id, t));
   $("txList").innerHTML = (data || []).length ? data.map((t) => `<div class="card row" style="padding:10px 14px">
       <div class="grow"><div style="font-weight:600">${esc(t.payee || t.description || "—")}</div>
-      <div class="sub" style="margin:0">${t.posted ? fmtDate(localISO(new Date(t.posted))) : ""}${t.pending ? " · pending" : ""}${t.payee && t.description && t.payee !== t.description ? " · " + esc(t.description) : ""}</div></div>
+      <div class="sub" style="margin:0">${t.posted ? fmtDate(localISO(new Date(t.posted))) : ""}${t.pending ? " · pending" : ""}${t.payee && t.description && t.payee !== t.description ? " · " + esc(t.description) : ""}
+        ${Number(t.amount) < 0 ? " · " + `<a href="#" class="hlink" data-cact="${esc(t.account_id + "|" + t.id)}" style="white-space:nowrap">⊕ Bill / budget</a>` : ""}</div></div>
       <div class="amt" style="color:${Number(t.amount) < 0 ? "var(--text)" : "var(--paid)"}">${Number(t.amount) > 0 ? "+" : ""}${money(t.amount)}</div></div>`).join("")
     : `<div class="card sub">No transactions in the last few months.</div>`;
 }

@@ -245,6 +245,11 @@
     filter: drop-shadow(0 2px 3px rgba(0,0,0,.6)); }
   #me::after { inset:-6px; } #meSmall::after { inset:-7px; } #bigAvatar::after { inset:-12px; }
   header { padding-right: 26px; }
+  /* P87: bottom sheet - turn a charge into a bill or a budget */
+  .sheetbg { position:fixed; inset:0; z-index:60; background:rgba(0,0,0,.55); display:flex; align-items:flex-end; }
+  .sheet { width:100%; max-width:560px; margin:0 auto; background: var(--panel); color: var(--text); border-radius:18px 18px 0 0;
+    padding:18px 18px calc(22px + env(safe-area-inset-bottom)); max-height:88vh; overflow:auto; box-shadow:0 -8px 24px rgba(0,0,0,.5); }
+  body[data-theme^="leather"] .sheet { background: linear-gradient(rgba(0,0,0,.45), rgba(0,0,0,.55)), var(--img) center / cover, var(--panel); outline: 2px dashed rgba(243,217,164,.45); outline-offset: -8px; }
   .themes { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:6px; }
   .themebtn { border:2px solid transparent; border-radius:14px; padding:10px; color:inherit; font-family:inherit; font-size:14px; font-weight:600; text-align:left; display:flex; flex-direction:column; gap:8px; cursor:pointer; min-height:44px; }
   .themebtn.on { border-color: var(--accent); }
@@ -519,7 +524,7 @@
         </div>
       </div>
     </details>
-    <p class="sub center" style="margin-top:24px">Family Billboard phone app · version P86</p>
+    <p class="sub center" style="margin-top:24px">Family Billboard phone app · version P87</p>
   </main>
 
   <div id="viewer" class="hidden"></div>
@@ -532,6 +537,6 @@
   </nav>
 </section>
 
-<script type="module" src="app.js?v=P86"></script>
+<script type="module" src="app.js?v=P87"></script>
 </body>
 </html>
