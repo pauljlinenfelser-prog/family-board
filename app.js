@@ -2374,7 +2374,7 @@ async function newReceipt(file) {
   }
 }
 // charges that could be this receipt: mine (or my partner's / joint) accounts, money out, near the date
-function receiptCandidates(total, day) {
+function receiptCandidates(total, day, not) {
   const st = spendState, ctx = st.ctx, mine = new Set([me.id, ctx.partner].filter(Boolean));
   const base = new Date((day || localISO(new Date())) + "T12:00:00").getTime();
   const taken = new Set(st.inbox?.filter((r) => r.status === "matched").map((r) => r.account_id + "|" + r.tx_id) || []);
@@ -2384,9 +2384,10 @@ function receiptCandidates(total, day) {
     const dd = (new Date(t.posted).getTime() - base) / 86400000;
     return dd >= -3 && dd <= 10;
   });
-  const exact = total > 0 ? list.filter((t) => Math.abs(-Number(t.amount) - total) < 0.005) : [];
+  const no = new Set(not || []);   // P88: charges the person already said are not this receipt
+  const exact = total > 0 ? list.filter((t) => Math.abs(-Number(t.amount) - total) < 0.005 && !no.has(t.account_id + "|" + t.id)) : [];
   const near = (t) => Math.abs(new Date(t.posted).getTime() - base);
-  return { exact: exact.sort((a, b) => near(a) - near(b)), others: list.filter((t) => !exact.includes(t)).sort((a, b) => near(a) - near(b)).slice(0, 12), taken };
+  return { exact: exact.sort((a, b) => near(a) - near(b)), others: list.filter((t) => !exact.includes(t)).sort((a, b) => near(a) - near(b)).slice(0, 12), taken, no };
 }
 let rcForm = null;
 // P61: the server reads the photo (Claude) and sends back store, date, total and a few words on what was bought.
@@ -2408,8 +2409,7 @@ async function readReceiptPhoto(rec) {
   if (res.receipt_date && !rcForm.dateTyped) rec.receipt_date = res.receipt_date;
   if (res.summary && !rec.note) rec.note = res.summary;
   rcForm.reading = "✓ Read from the photo - please check it.";
-  rcForm.auto = true;
-  if (rcForm.pick && rcForm.pick !== "cash") rcForm.pick = null;
+  if (!rcForm.userPicked) { rcForm.auto = true; if (rcForm.pick && rcForm.pick !== "cash") rcForm.pick = null; }
   if (!$("rfSave")) return;
   const y = window.scrollY; drawReceiptForm(); window.scrollTo(0, y);   // P62: draw straight away - redrawing first re-read the empty boxes
 }
@@ -2432,14 +2432,15 @@ async function openReceiptForm(rec, localUrl) {
 function drawReceiptForm() {
   const f = rcForm, r = f.rec, st = spendState;
   const total = parseFloat(String(r.total ?? "").replace(/[$,]/g, "")) || 0;
-  const c = receiptCandidates(total, r.receipt_date);
-  if (f.auto && !f.pick && c.exact.length === 1) f.pick = c.exact[0].account_id + "|" + c.exact[0].id;   // one exact match: pick it
+  const c = receiptCandidates(total, r.receipt_date, r.not_tx);
+  // one exact match: pick it - but never over the person's own choice (P88)
+  if (f.auto && !f.userPicked && !f.pick && c.exact.length === 1) f.pick = c.exact[0].account_id + "|" + c.exact[0].id;
   const u = r.kind === "business" && r.business_id ? "biz:" + r.business_id : r.kind === "personal" ? "personal" : "";
   const b = r.kind === "business" ? st.biz.find((x) => x.id === r.business_id) : null;
   const opt = (val, inner, extra = "") => `<label class="row" style="padding:7px 0;border-top:1px solid rgba(255,255,255,.06);gap:10px;cursor:pointer">
       <input type="radio" name="rcPick" value="${esc(val)}" ${(f.pick || "") === val ? "checked" : ""} style="width:auto;min-height:0;margin:0">${inner}${extra}</label>`;
   const txOpt = (t, tag) => opt(t.account_id + "|" + t.id, `<div class="grow"><div style="font-weight:600">${esc(t.payee || t.description || "—")}${tag || ""}</div>
-      <div class="sub" style="margin:0">${fmtDate(localISO(new Date(t.posted)))} · ${esc(acctName(t.account_id))}${c.taken.has(t.account_id + "|" + t.id) ? " · already has a receipt" : ""}</div></div><div class="amt">${money(-t.amount)}</div>`);
+      <div class="sub" style="margin:0">${fmtDate(localISO(new Date(t.posted)))} · ${esc(acctName(t.account_id))}${c.taken.has(t.account_id + "|" + t.id) ? " · already has a receipt" : ""}${c.no.has(t.account_id + "|" + t.id) ? " · you said not this one" : ""}</div></div><div class="amt">${money(-t.amount)}</div>`);
   $("tab-board").innerHTML = `<h2>${r.status === "waiting" && !r.store && !r.total ? "New receipt" : "Receipt"}</h2>
     ${f.img ? `<img src="${esc(f.img)}" alt="receipt" style="width:100%;max-height:280px;object-fit:contain;border-radius:10px;background:#000">` : `<div class="card sub">📄 PDF receipt saved</div>`}
     <div class="sub" style="margin:8px 0 0;color:var(--paid)">✓ Saved. Fill in what you can - the total is what finds the bank charge.</div>
@@ -2456,6 +2457,7 @@ function drawReceiptForm() {
       ${c.exact.map((t) => txOpt(t, ` <span class="ptag" style="background:rgba(127,224,138,.18);color:#8FE39A">same amount</span>`)).join("")}
       ${opt("", `<div class="grow"><div style="font-weight:600">Not in the bank yet</div><div class="sub" style="margin:0">Keep it waiting - the app looks again when new bank charges come in</div></div>`)}
       ${opt("cash", `<div class="grow"><div style="font-weight:600">Paid cash / not a linked bank</div><div class="sub" style="margin:0">Counts as its own charge (needs the total)</div></div>`)}
+      ${(() => { const cur = f.pick && f.pick !== "cash" && ![...c.exact, ...c.others].some((t) => t.account_id + "|" + t.id === f.pick) ? st.allTxs.find((t) => t.account_id + "|" + t.id === f.pick) : null; return cur ? txOpt(cur, ` <span class="ptag" style="background:rgba(127,168,249,.18);color:#9FBEFA">picked now</span>`) : ""; })()}
       ${c.others.length ? `<details style="padding:6px 0"><summary class="sub" style="cursor:pointer">Other charges around that date (${c.others.length})</summary>${c.others.map((t) => txOpt(t)).join("")}</details>` : ""}
     </div>
     <button class="btn" id="rfSave">Save receipt</button>
@@ -2469,7 +2471,7 @@ function drawReceiptForm() {
     const sel = document.querySelector('input[name="rcPick"]:checked'); f.pick = sel ? sel.value : f.pick;
   };
   keepReceiptForm = keep;
-  const redraw = () => { keep(); f.auto = true; if (f.pick && f.pick !== "cash") f.pick = null; const y = window.scrollY; drawReceiptForm(); window.scrollTo(0, y); };
+  const redraw = () => { keep(); if (!f.userPicked) { f.auto = true; if (f.pick && f.pick !== "cash") f.pick = null; } const y = window.scrollY; drawReceiptForm(); window.scrollTo(0, y); };
   $("rfTotal").addEventListener("change", redraw);
   $("rfDate").addEventListener("change", () => { f.dateTyped = true; redraw(); });
   $("rfUse").addEventListener("change", async () => {
@@ -2478,7 +2480,7 @@ function drawReceiptForm() {
     if (fields) { r.kind = fields.kind; r.business_id = fields.business_id; r.tax_category = fields.tax_category; }
     drawReceiptForm();
   });
-  document.querySelectorAll('input[name="rcPick"]').forEach((x) => x.addEventListener("change", () => { f.pick = x.value; f.auto = false; }));
+  document.querySelectorAll('input[name="rcPick"]').forEach((x) => x.addEventListener("change", () => { f.pick = x.value; f.auto = false; f.userPicked = true; }));
   $("rfList").addEventListener("click", () => openReceiptInbox());
   $("rfDel").addEventListener("click", async (e) => {
     e.preventDefault();
@@ -2515,6 +2517,12 @@ async function saveReceipt(r, pick) {
   if (pick === "cash" && !(Number(r.total) > 0)) return "Type the total first (a cash receipt needs an amount).";
   const was = r.status === "matched" ? r.account_id + "|" + r.tx_id : r.status === "cash" ? "cash" : "";
   if (was !== (pick || "") || r.status === "cash") await detachReceipt(r);
+  // P88: remember the charges this receipt is NOT - the one it was taken off, and any same-amount charge passed over
+  // for "Not in the bank yet" - so the app stops suggesting them; the charge picked now is never on that list
+  const not = new Set(r.not_tx || []);
+  if (was && was !== "cash" && was !== (pick || "")) not.add(was);
+  if (!pick) receiptCandidates(Number(r.total) || 0, r.receipt_date, r.not_tx).exact.forEach((t) => not.add(t.account_id + "|" + t.id));
+  if (pick) not.delete(pick);
   const use = r.kind ? { kind: r.kind, business_id: r.business_id || null, tax_category: r.tax_category || null } : {};
   let status = "waiting", account_id = null, tx_id = null;
   if (pick === "cash") {
@@ -2539,10 +2547,12 @@ async function saveReceipt(r, pick) {
     tags[pick] = { ...(g || { account_id, tx_id, kind: null, posted: t?.posted, amount: t?.amount, payee: t?.payee || t?.description }), ...extra, receipt_paths: paths };
     status = "matched";
   }
-  const { error } = await db.from("receipt_inbox").update({ store: r.store, total: r.total, receipt_date: r.receipt_date, kind: r.kind || null, business_id: r.business_id || null,
-    tax_category: r.tax_category || null, note: r.note, status, account_id, tx_id }).eq("id", r.id);
+  const fields = { store: r.store, total: r.total, receipt_date: r.receipt_date, kind: r.kind || null, business_id: r.business_id || null,
+    tax_category: r.tax_category || null, note: r.note, status, account_id, tx_id };
+  let { error } = await db.from("receipt_inbox").update({ ...fields, not_tx: [...not] }).eq("id", r.id);
+  if (error && /not_tx/.test(error.message)) ({ error } = await db.from("receipt_inbox").update(fields).eq("id", r.id));   // database v44 not run yet
   if (error) return "Couldn't save: " + error.message;
-  Object.assign(r, { status, account_id, tx_id });
+  Object.assign(r, { status, account_id, tx_id, not_tx: [...not] });
   return null;
 }
 // all receipts: waiting ones first (with any bank charge that now matches), then the latest filed ones
@@ -2561,7 +2571,7 @@ async function openReceiptInbox(justSaved) {
   const label = (r) => `${esc(r.store || "Receipt")}${r.total ? " · " + money(r.total) : ""}`;
   const row = (r, right) => `<div class="card row" data-rcid="${r.id}" style="cursor:pointer;gap:12px;padding:10px 12px;${r.id === justSaved ? "border:1px solid var(--accent)" : ""}">${thumb(r)}
       <div class="grow"><div style="font-weight:600">${label(r)}</div><div class="sub" style="margin:0">${r.receipt_date ? fmtDate(r.receipt_date) : ""}${who(r)}${r.kind === "business" ? " · " + esc(bizName(r.business_id)) : ""}</div>${right || ""}</div></div>`;
-  const found = (r) => { const c = receiptCandidates(Number(r.total) || 0, r.receipt_date); return r.total && c.exact.length ? c.exact.filter((t) => !c.taken.has(t.account_id + "|" + t.id)) : []; };
+  const found = (r) => { const c = receiptCandidates(Number(r.total) || 0, r.receipt_date, r.not_tx); return r.total && c.exact.length ? c.exact.filter((t) => !c.taken.has(t.account_id + "|" + t.id)) : []; };
   $("tab-board").innerHTML = `<h2 class="row" style="justify-content:space-between">Receipts <a href="#" class="hlink" id="riAdd">+ Add</a></h2>
     ${justSaved ? `<div class="sub" style="color:var(--paid)">✓ Saved.</div>` : ""}
     <h3>Waiting for the bank (${waiting.length})</h3>
