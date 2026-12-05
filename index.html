@@ -23,6 +23,10 @@
   #intro.gone { opacity: 0; }
   #intro video { width: 100%; height: 100%; object-fit: contain; background: #101216; }
   #introTap { position: absolute; bottom: 14%; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.6); color: #fff; font-weight: 700; padding: 12px 26px; border-radius: 26px; font-size: 18px; }
+  #introNever { position: absolute; bottom: calc(26px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.55); color: #fff; border: 1px solid rgba(255,255,255,.35); border-radius: 22px; padding: 10px 20px; font-size: 15px; min-height: 44px; white-space: nowrap; }
+  /* P93: the opening animation's button in the same stitched leather as the rest */
+  body[data-theme^="leather"] #introNever { background: linear-gradient(rgba(0,0,0,.35), rgba(0,0,0,.5)), var(--img) center / cover, var(--nB); color: var(--text); border: 0;
+    border-radius: 14px; padding: 12px 24px; outline: 2px dashed rgba(243,217,164,.55); outline-offset: -6px; box-shadow: 0 4px 12px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,214,160,.18); }
   #introSkip { position: absolute; top: 18px; right: 16px; background: rgba(0,0,0,.45); color: #fff; border: 0; border-radius: 18px; padding: 8px 16px; font-size: 14px; }
   .ptag { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 8px; margin-left: 8px; vertical-align: 2px; }
   .ptag.must { background: rgba(255,90,90,.18); color: #FF8A80; }
@@ -197,6 +201,14 @@
   body[data-theme^="leather"] nav button.navplus { border-color: var(--nB); }
   body[data-theme^="leather"] .card:not(.bcard), body[data-theme^="leather"] .drawer, body[data-theme^="leather"] .wtile, body[data-theme^="leather"] .wmoney, body[data-theme^="leather"] .tile {
     background: rgba(0,0,0,.34); outline: 2px dashed rgba(243,217,164,.45); outline-offset: -6px; box-shadow: 0 3px 8px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,214,160,.15); }
+  /* P93: small stitched leather buttons (Home bank strip, Wallet family accounts) */
+  .stitchbtn { border: 0; border-radius: 12px; background: var(--card); color: var(--text); font: inherit; font-size: 14px; font-weight: 600;
+    min-height: 40px; padding: 8px 16px; cursor: pointer; white-space: nowrap; }
+  .stitchbtn.wide { display: flex; width: 100%; justify-content: space-between; align-items: center; margin-top: 12px; padding: 14px 18px; font-size: 15px; min-height: 52px; border-radius: 16px; }
+  .stitchbtn .chev { font-size: 22px; color: var(--muted); }
+  body[data-theme^="leather"] .stitchbtn { background: rgba(0,0,0,.34); outline: 2px dashed rgba(243,217,164,.45); outline-offset: -5px;
+    box-shadow: 0 3px 8px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,214,160,.15); }
+  .stitchbtn:active { transform: translateY(1px); }
   body[data-theme^="leather"] .tile-late { background: rgba(122,26,20,.62); }
   body[data-theme^="leather"] .btn:not(.ghost) { color: var(--nB); }
   body[data-theme^="leather"] h1 { color: var(--text); text-shadow: 0 -1px 0 rgba(0,0,0,.45); }
@@ -250,6 +262,27 @@
   .sheet { width:100%; max-width:560px; margin:0 auto; background: var(--panel); color: var(--text); border-radius:18px 18px 0 0;
     padding:18px 18px calc(22px + env(safe-area-inset-bottom)); max-height:88vh; overflow:auto; box-shadow:0 -8px 24px rgba(0,0,0,.5); }
   body[data-theme^="leather"] .sheet { background: linear-gradient(rgba(0,0,0,.45), rgba(0,0,0,.55)), var(--img) center / cover, var(--panel); outline: 2px dashed rgba(243,217,164,.45); outline-offset: -8px; }
+  /* P90: household bills tucked into a stitched leather pocket on the Bills page */
+  .hpocket { margin: 26px 0 12px; }
+  .hpocket > summary { list-style:none; cursor:pointer; }
+  /* P92: tops of the bills peeking out of the pocket, side by side */
+  .hppeek { display:flex; gap:6px; padding: 0 14px; align-items:flex-end; margin-bottom:-20px; position:relative; z-index:0; }
+  .hppeek .pk { flex:1 1 0; min-width:0; background:#F5F2EA; color:#24211B; border-radius:6px 6px 0 0; border-top:4px solid #2F5FC4;
+    padding:6px 8px 26px; box-shadow:0 -2px 6px rgba(0,0,0,.35); font-size:12px; line-height:1.25; }
+  .hppeek .pkn { font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .hppeek .pka { color:#6B655A; }
+  .hpocket[open] .hppeek { display:none; }
+  .hpfront { position:relative; z-index:1; padding: 28px 16px 14px; border-radius: 4px 4px 18px 18px;
+    background: url("stitch_bottom.svg") repeat-x 0 2px,
+      linear-gradient(to top, rgba(0,0,0,0) calc(100% - 6px), rgba(255,226,182,.22) calc(100% - 4px), rgba(255,226,182,.05) calc(100% - 3px), rgba(0,0,0,.6) calc(100% - 1px)),
+      linear-gradient(rgba(0,0,0,.30), rgba(0,0,0,.55)), var(--img, none) center / cover fixed, var(--nA, #3E2414);
+    box-shadow: 0 -2px 0 rgba(0,0,0,.55), 0 -5px 9px rgba(0,0,0,.45), 0 8px 14px rgba(0,0,0,.55); }
+  .hpocket > summary::-webkit-details-marker { display:none; }
+  .hpocket .chev { font-size: 26px; color: var(--muted); transition: transform .2s; }
+  .hpocket[open] .chev { transform: rotate(90deg); }
+  .hpocket .hptap { text-align:center; margin-top:8px; opacity:.7; letter-spacing:.3px; }
+  .hpocket[open] .hptap { display:none; }
+  .hpocket .hpbody { padding: 14px 0 4px; }
   .themes { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:6px; }
   .themebtn { border:2px solid transparent; border-radius:14px; padding:10px; color:inherit; font-family:inherit; font-size:14px; font-weight:600; text-align:left; display:flex; flex-direction:column; gap:8px; cursor:pointer; min-height:44px; }
   .themebtn.on { border-color: var(--accent); }
@@ -296,6 +329,7 @@
   <video id="introVid" playsinline preload="none"></video>
   <div id="introTap" class="hidden">Tap to open</div>
   <button type="button" id="introSkip">Skip</button>
+  <button type="button" id="introNever">Don't show this again</button>
 </div>
 <section id="app" class="hidden">
   <header>
@@ -474,7 +508,13 @@
           <div class="err" id="boardNameErr"></div>
         </div>
         <h3 style="margin-top:20px">Opening animation</h3>
-        <div class="check"><input type="checkbox" id="introOn"><label for="introOn" style="margin:0;color:var(--text)">Play the wallet opening (with sound) when the app opens</label></div>
+        <div class="check"><input type="checkbox" id="introOn"><label for="introOn" style="margin:0;color:var(--text)">Play the wallet opening (with sound) when the app opens - on this phone only</label></div>
+        <div id="bizToolsBox" class="hidden">
+          <h3 style="margin-top:20px">Business tools</h3>
+          <div class="check"><input type="checkbox" id="bizToolsOn"><label for="bizToolsOn" style="margin:0;color:var(--text)">Show Tax report and My businesses in my Wallet</label></div>
+          <div class="sub" style="margin-top:4px">Off only hides them. You can still mark a receipt for a business the family files receipts to.</div>
+          <div class="err" id="bizToolsErr"></div>
+        </div>
         <h3 style="margin-top:20px">My phone calendar</h3>
       <div class="sub" id="calState">Checking…</div>
       <div id="calForm">
@@ -524,7 +564,7 @@
         </div>
       </div>
     </details>
-    <p class="sub center" style="margin-top:24px">Family Billboard phone app · version P88</p>
+    <p class="sub center" style="margin-top:24px">Family Billboard phone app · version P95</p>
   </main>
 
   <div id="viewer" class="hidden"></div>
@@ -537,6 +577,6 @@
   </nav>
 </section>
 
-<script type="module" src="app.js?v=P88"></script>
+<script type="module" src="app.js?v=P95"></script>
 </body>
 </html>

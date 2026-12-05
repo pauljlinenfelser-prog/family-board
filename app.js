@@ -63,6 +63,7 @@ async function start(user) {
   fillProfile();
   paintPush().catch(() => {});
   fillRemindHour().catch(() => {});
+  bizToolsReady = loadBizTools().catch(() => {});
   paintCal().catch(() => {});
   paintBank().catch(() => {});
   paintLinks();
@@ -114,6 +115,13 @@ function playWalletIntro() {
   v.onended = done;
   v.onerror = done;
   $("introSkip").onclick = (e) => { e.stopPropagation(); done(); };
+  // P89: turn it off for good on this phone right from the animation (Settings > Opening animation turns it back on)
+  $("introNever").onclick = (e) => {
+    e.stopPropagation();
+    localStorage.setItem("fbIntroOff", "1");
+    if ($("introOn")) $("introOn").checked = false;
+    done();
+  };
   setTimeout(() => { if (v.paused && $("introTap").classList.contains("hidden")) done(); }, 15000);
   v.play().catch(() => {
     $("introTap").classList.remove("hidden");
@@ -212,6 +220,7 @@ const WICON = {
 };
 async function showWallet() {
   fromWallet = false;
+  await bizToolsReady;
   document.querySelectorAll("nav button[data-tab]").forEach((x) => x.classList.toggle("on", x.dataset.tab === "wallet"));
   ["board", "bills", "notes", "wallet", "me"].forEach((t) => $("tab-" + t).classList.toggle("hidden", t !== "wallet"));
   window.scrollTo(0, 0);
@@ -221,8 +230,8 @@ async function showWallet() {
     <div class="wtiles">
       <button class="wtile" data-w="spend">${WICON.spend}<b>Spending</b><span>Categories, budgets, stores</span></button>
       <button class="wtile" data-w="rcpt">${WICON.rcpt}<b>My receipts</b><span id="wRc">Saved receipts</span></button>
-      <button class="wtile" data-w="tax">${WICON.tax}<b>Tax report</b><span>Business totals + CSV</span></button>
-      <button class="wtile" data-w="biz">${WICON.biz}<b>My businesses</b><span>Tax categories</span></button>
+      ${bizTools ? `<button class="wtile" data-w="tax">${WICON.tax}<b>Tax report</b><span>Business totals + CSV</span></button>
+      <button class="wtile" data-w="biz">${WICON.biz}<b>My businesses</b><span>Tax categories</span></button>` : ""}
       <button class="wtile idwin" data-w="photo" aria-label="Photo album"><span class="idframe"><span class="idphoto" id="wPhoto"></span><span class="idglare"></span><span class="idnotch"></span></span>
         <span class="idlabel"><b>Photo album</b><span id="wPhCount">Family photos</span></span></button>
     </div>
@@ -238,7 +247,7 @@ async function showWallet() {
   $("walletPage").querySelectorAll("[data-w]").forEach((b) => b.addEventListener("click", open(act[b.dataset.w])));
   const [{ data }, { count }] = await Promise.all([
     db.from("bank_accounts").select("id,org_name,name,balance,available,balance_date,owner_id,co_owner_id").eq("hidden", false).order("org_name"),
-    db.from("receipt_inbox").select("id", { count: "exact", head: true }).eq("status", "waiting"),
+    db.from("receipt_inbox").select("id", { count: "exact", head: true }).eq("status", "waiting").in("owner_id", [me.id, member?.linked_with].filter(Boolean)),
   ]);
   if ($("wRc") && count) $("wRc").textContent = `${count} waiting to match`;
   fillWalletPhoto().catch(() => {});
@@ -248,9 +257,18 @@ async function showWallet() {
     $("wAccts").textContent = "Tap your photo at the top > Banking to link one (view only).";
     return;
   }
-  $("wTotal").textContent = money(data.reduce((t, a) => t + Number(a.balance || 0), 0));
-  $("wAccts").textContent = `${data.length} account${data.length === 1 ? "" : "s"} · tap to see them`;
+  // P91: my own accounts up front; the family's behind a button
+  const mineA = data.filter(myAcct), famA = data.filter((a) => !myAcct(a));
+  $("wTotal").textContent = mineA.length ? money(mineA.reduce((t, a) => t + Number(a.balance || 0), 0)) : "—";
+  $("wAccts").textContent = mineA.length ? `My ${mineA.length} account${mineA.length === 1 ? "" : "s"} · tap to see them` : "No accounts of your own linked";
   $("wMoney").addEventListener("click", open(() => openBankList(data)));
+  if (famA.length) {
+    const fb = document.createElement("button");
+    fb.className = "stitchbtn wide";   // P93: stitched leather like the other wallet tiles
+    fb.innerHTML = `<span>👪 Family's accounts (${famA.length})</span><span class="chev">›</span>`;
+    fb.addEventListener("click", open(() => openBankList(data, true)));
+    $("wMoney").insertAdjacentElement("afterend", fb);
+  }
 }
 
 // P82: the album button is a clear ID window with the newest family photo showing through
@@ -342,6 +360,8 @@ async function chargeActions(t) {
     setTimeout(close, 1400);
   });
 }
+
+let billPocketOpen = false;   // P90: household bills pocket stays as it was while the app is open
 
 // ---------- board ----------
 async function loadBoard() {   // P67: "Back" from a page opened in the Wallet returns to the Wallet
@@ -1434,6 +1454,30 @@ $("remindHour").addEventListener("change", async () => {
   paintRemindHint(h);
 });
 
+// ---------- P94: Business tools switch (members.business_tools; empty = on for people who own a business) ----------
+let bizTools = true, bizToolsReady = Promise.resolve();
+const sameMoneyId = (id) => !!id && (id === me.id || id === member?.linked_with);
+async function loadBizTools() {
+  const [{ data, error }, { count }] = await Promise.all([
+    db.from("members").select("business_tools").eq("id", me.id).single(),
+    db.from("businesses").select("id", { count: "exact", head: true }).eq("owner_id", me.id),
+  ]);
+  if (error) { bizTools = true; return $("bizToolsBox").classList.add("hidden"); }   // database v45 not run yet
+  bizTools = data?.business_tools ?? (count || 0) > 0;
+  $("bizToolsOn").checked = bizTools;
+  $("bizToolsBox").classList.remove("hidden");
+}
+$("bizToolsOn").addEventListener("change", async () => {
+  const on = $("bizToolsOn").checked;
+  $("bizToolsOn").disabled = true;
+  const { error } = await db.from("members").update({ business_tools: on }).eq("id", me.id);
+  $("bizToolsOn").disabled = false;
+  $("bizToolsErr").style.color = error ? "" : "var(--paid)";
+  if (error) { $("bizToolsOn").checked = !on; return ($("bizToolsErr").textContent = "Couldn't save: " + error.message); }
+  bizTools = on;
+  $("bizToolsErr").textContent = on ? "✓ Tax report and My businesses are in your Wallet." : "✓ Hidden. You can still mark receipts for a family business.";
+});
+
 // ---------- my phone calendar (P27): Google / iPhone calendar link, copied in by the notify function ----------
 let calLink = null;
 async function paintCal() {
@@ -1513,11 +1557,15 @@ async function fillBankBox() {
   // P44: a strip near the top so the bank is easy to find
   const strip = $("bankStrip");
   if (strip) {
-    const total = data.reduce((t, a) => t + Number(a.balance || 0), 0);
+    // P91: my own accounts up front; the family's behind a button
+    const mineA = data.filter(myAcct), famA = data.filter((a) => !myAcct(a));
+    const total = mineA.reduce((t, a) => t + Number(a.balance || 0), 0);
     strip.innerHTML = `<div class="card row" id="bsAccts" style="padding:10px 14px;margin-top:10px;cursor:pointer">
-      <div class="grow"><div class="sub" style="margin:0">Bank · ${data.length} account${data.length === 1 ? "" : "s"} · tap to see them</div><div style="font-size:20px;font-weight:700">${money(total)}</div></div>
-      <button class="chip" id="bsSpend" style="border:0;min-height:38px">Spending ›</button></div>`;
-    $("bsAccts").addEventListener("click", (e) => { if (!e.target.closest("#bsSpend")) openBankList(data); });
+      <div class="grow"><div class="sub" style="margin:0">${mineA.length ? `My bank · ${mineA.length} account${mineA.length === 1 ? "" : "s"} · tap to see them` : "No accounts of your own linked"}</div><div style="font-size:20px;font-weight:700">${mineA.length ? money(total) : "—"}</div></div>
+      <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end"><button class="stitchbtn" id="bsSpend">Spending ›</button>
+      ${famA.length ? `<button class="stitchbtn" id="bsFam">Family's ›</button>` : ""}</div></div>`;
+    $("bsAccts").addEventListener("click", (e) => { if (!e.target.closest("#bsSpend") && !e.target.closest("#bsFam")) openBankList(data); });
+    $("bsFam")?.addEventListener("click", (e) => { e.stopPropagation(); openBankList(data, true); });
     $("bsSpend").addEventListener("click", (e) => { e.stopPropagation(); openSpending(0); });
   }
   el.innerHTML = `<h2 class="row" style="justify-content:space-between">Bank balances <a href="#" data-spend="1" class="hlink">Spending ›</a></h2>` + data.map((a) => `<div class="card row" data-acct="${esc(a.id)}" style="cursor:pointer">
@@ -1689,12 +1737,15 @@ function chargeUse(t, ctx) {
   return { kind: null };
 }
 const bizName = (id) => { const b = spendState.biz.find((x) => x.id === id); return b ? b.name + (b.owner_id !== me.id ? ` (${people[b.owner_id]?.display_name ?? "partner"})` : "") : "a business"; };
-function useOptions(cur, withStore) {
+// P94: my own + my partner's businesses (the rest are other people's, open to the family for receipts)
+const ownBiz = () => (spendState.biz || []).filter((b) => sameMoneyId(b.owner_id));
+function useOptions(cur, withStore, family = false) {
   const st = spendState;
+  const list = (st.biz || []).filter((b) => family || sameMoneyId(b.owner_id) || cur === "biz:" + b.id);
   return (withStore ? `<option value="" ${!cur ? "selected" : ""}>${withStore}</option>` : `<option value="" ${!cur ? "selected" : ""}>Personal or business?</option>`) +
     `<option value="personal" ${cur === "personal" ? "selected" : ""}>Personal</option>` +
-    st.biz.map((b) => `<option value="biz:${b.id}" ${cur === "biz:" + b.id ? "selected" : ""}>Business: ${esc(bizName(b.id))}</option>`).join("") +
-    `<option value="new">+ Add a business…</option>`;
+    list.map((b) => `<option value="biz:${b.id}" ${cur === "biz:" + b.id ? "selected" : ""}>Business: ${esc(bizName(b.id))}</option>`).join("") +
+    (bizTools ? `<option value="new">+ Add a business…</option>` : "");
 }
 const useVal = (u) => u?.kind === "business" && !u.business_id ? "" : u?.kind === "business" && u.business_id ? "biz:" + u.business_id : u?.kind === "personal" ? "personal" : "";
 let spendState = { month: 0, open: null, q: "" };
@@ -1715,7 +1766,8 @@ async function loadSpendData(month) {   // P60: also used by the receipt pages
     db.from("bank_recurring").select("merchant,status,known_bill"),
     db.from("bank_categories").select("member_id,merchant,category,priority,kind,business_id,tax_category,monthly"),
     db.from("bank_budgets").select("category,amount"),
-    db.from("businesses").select("id,name,owner_id,tax_cats").order("created_at"),
+    db.from("businesses").select("id,name,owner_id,tax_cats,family_receipts").order("created_at")
+      .then((r) => (r.error ? db.from("businesses").select("id,name,owner_id,tax_cats").order("created_at") : r)),
     db.from("bank_tx_tags").select("account_id,tx_id,kind,business_id,tax_category,note,set_by,receipt_paths,posted,amount,payee"),
   ]);
   const ok = new Set((accts || []).filter((a) => !a.hidden && !/(bitcoin|stock|invest|crypto)/i.test(`${a.name || ""}`)).map((a) => a.id));
@@ -1953,7 +2005,7 @@ function drawSpending() {
       <div class="grow"><div style="font-weight:600">${esc(t.payee || t.description || "—")}${!inStore || u.src === "charge" ? useTag(u) : ""}</div>
       <div class="sub" style="margin:0">${t.posted ? fmtDate(localISO(new Date(t.posted))) : ""}${t.pending ? " · pending" : ""}
         ${inStore ? "" : " · " + sel("data-recat", key, SPEND_ALL.map((c) => `<option ${c === spendCategory(t, ctx) ? "selected" : ""}>${c}</option>`).join(""))}
-        ${inStore || Number(t.amount) > 0 ? sel("data-tuse", t.account_id + "|" + t.id, useOptions(u.src === "charge" ? useVal(u) : "", storeUse)) : ""}
+        ${inStore || Number(t.amount) > 0 ? sel("data-tuse", t.account_id + "|" + t.id, useOptions(u.src === "charge" ? useVal(u) : "", storeUse, true)) : ""}
         ${(() => { const rc = (ctx.tags[t.account_id + "|" + t.id]?.receipt_paths || []).length; return Number(t.amount) < 0 ? `<a href="#" class="hlink" data-rcpt="${esc(t.account_id + "|" + t.id)}" style="white-space:nowrap">📎 ${rc ? rc + " receipt" + (rc > 1 ? "s" : "") : "Add receipt"}</a>` : ""; })()}
         ${Number(t.amount) < 0 ? (chargeLookup.set(t.account_id + "|" + t.id, t), `<a href="#" class="hlink" data-cact="${esc(t.account_id + "|" + t.id)}" style="white-space:nowrap">⊕ Bill / budget</a>`) : ""}</div></div>
       <div class="amt" style="${Number(t.amount) > 0 ? "color:var(--paid)" : ""}">${Number(t.amount) > 0 ? "+" : "-"}${money(Math.abs(t.amount))}</div></div>`;
@@ -1989,7 +2041,7 @@ function drawSpending() {
     ${st.allTxs.length && !st.txs.length ? `<div class="sub">No bank accounts for this person that you can see.</div>` : ""}
     ${!myBudgets ? `<div class="sub" style="margin:6px 0 0">Budgets are each person's own, so they show only on your own money.</div>` : ""}
     ${(() => { const w = wantStores(); const t = w.list.reduce((a, x) => a + x.avg, 0); return w.months && t > 0 ? `<a href="#" id="spCut" class="card row" style="display:flex;padding:10px 14px;margin-top:10px;text-decoration:none;color:inherit"><div class="grow"><b>What could I cut?</b><div class="sub" style="margin:0">Wants: about ${money(t)} a month</div></div><span class="hlink">›</span></a>` : ""; })()}
-    <div class="sub" style="margin:8px 0 0">${myBudgets ? `<a href="#" id="spSug" class="hlink">Suggest my budgets</a> · ` : ""}<a href="#" id="spBiz" class="hlink">My businesses</a> · <a href="#" id="spRc" class="hlink">Receipts</a> · <a href="#" id="spTax" class="hlink">Tax report ›</a></div>
+    <div class="sub" style="margin:8px 0 0">${myBudgets ? `<a href="#" id="spSug" class="hlink">Suggest my budgets</a> · ` : ""}${bizTools ? `<a href="#" id="spBiz" class="hlink">My businesses</a> · ` : ""}<a href="#" id="spRc" class="hlink">Receipts</a>${bizTools ? ` · <a href="#" id="spTax" class="hlink">Tax report ›</a>` : ""}</div>
     <input id="spendQ" placeholder="Search: Meijer, gas, Amazon…" value="${esc(st.q)}" autocomplete="off" style="margin:10px 0">
     <div id="spendSearch"></div><div id="spendCats">`;
   h += spentCats.map((c) => {
@@ -2010,8 +2062,8 @@ function drawSpending() {
   $("tab-board").innerHTML = h;
   const tb = $("tab-board");
   tb.querySelector("[data-back]").addEventListener("click", loadBoard);
-  $("spBiz").addEventListener("click", (e) => { e.preventDefault(); openBusinesses(); });
-  $("spTax").addEventListener("click", (e) => { e.preventDefault(); openTaxReport(); });
+  $("spBiz")?.addEventListener("click", (e) => { e.preventDefault(); openBusinesses(); });
+  $("spTax")?.addEventListener("click", (e) => { e.preventDefault(); openTaxReport(); });
   $("spRc").addEventListener("click", (e) => { e.preventDefault(); openReceiptInbox(); });
   $("spSug")?.addEventListener("click", (e) => { e.preventDefault(); openSuggestBudgets(); });
   $("spCut")?.addEventListener("click", (e) => { e.preventDefault(); openCut(); });
@@ -2121,7 +2173,8 @@ async function openReceipts(t, back) {
       const isPdf = f.type === "application/pdf";
       if (isPdf && f.size > 10 * 1048576) throw new Error("PDF is over 10 MB");
       const body = isPdf ? f : await scaledJpeg(f, 2000);
-      const owner = u.kind === "business" ? (spendState.biz.find((b) => b.id === u.business_id)?.owner_id || me.id) : me.id;
+      let owner = u.kind === "business" ? (spendState.biz.find((b) => b.id === u.business_id)?.owner_id || me.id) : me.id;
+      if (!sameMoneyId(owner)) owner = me.id;   // P94: a family business - my folder, the owner can still see it
       const path = `${owner}/${(t.account_id + "_" + t.id).replace(/[^A-Za-z0-9_-]/g, "")}_${Date.now()}.${isPdf ? "pdf" : "jpg"}`;
       const { error } = await db.storage.from("receipts").upload(path, body, { contentType: isPdf ? "application/pdf" : "image/jpeg" });
       if (error) throw error;
@@ -2157,9 +2210,10 @@ async function loadAllTx(from, to) {   // the server hands out 1000 rows at a ti
 }
 async function openTaxReport(opts = {}) {
   const st = spendState, y = new Date().getFullYear();
-  if (!st.biz.length) { alert("Add a business first (My businesses), then mark its stores or charges Business."); return openBusinesses(); }
+  const own = ownBiz();
+  if (!own.length) { alert("Add a business first (My businesses), then mark its stores or charges Business."); return openBusinesses(); }
   taxState = { ...taxState, ...opts };
-  if (!taxState.biz || !st.biz.some((b) => b.id === taxState.biz)) taxState.biz = (st.biz.find((b) => b.owner_id === me.id) || st.biz[0]).id;
+  if (!taxState.biz || !own.some((b) => b.id === taxState.biz)) taxState.biz = (own.find((b) => b.owner_id === me.id) || own[0]).id;
   if (!taxState.from) { taxState.from = `${y}-01-01`; taxState.to = `${y}-12-31`; }
   $("tab-board").innerHTML = `<h2>Tax report</h2><div class="sub">Loading…</div>`;
   window.scrollTo(0, 0);
@@ -2211,9 +2265,10 @@ function drawTaxReport() {
   const recCount = (r) => (ctx.tags[r.t.account_id + "|" + r.t.id]?.receipt_paths || []).length;
   const line = (r) => {
     const id = r.t.account_id + "|" + r.t.id, rc = recCount(r), note = ctx.tags[id]?.note;
+    const adder = ctx.tags[id]?.set_by, by = adder && !sameMoneyId(adder) ? ` · <b>added by ${esc(people[adder]?.display_name ?? "family")}</b>` : "";
     return `<div class="row" style="padding:6px 0;border-top:1px solid rgba(255,255,255,.06)"><div class="grow">
       <div style="font-weight:600">${esc(r.t.payee || r.t.description || "—")}</div>
-      <div class="sub" style="margin:0">${fmtDate(localISO(new Date(r.t.posted)))} · ${esc(acctName(r.t.account_id))}${note ? " · " + esc(note) : ""}
+      <div class="sub" style="margin:0">${fmtDate(localISO(new Date(r.t.posted)))} · ${esc(acctName(r.t.account_id))}${note ? " · " + esc(note) : ""}${by}
         · <a href="#" class="hlink" data-trr="${esc(id)}">📎 ${rc ? rc + " receipt" + (rc > 1 ? "s" : "") : "add receipt"}</a></div></div>
       <div class="amt">${money(Math.abs(r.t.amount))}</div></div>`;
   };
@@ -2222,7 +2277,7 @@ function drawTaxReport() {
   const on = "background:var(--accent);color:#000;font-weight:700";
   $("tab-board").innerHTML = `<h2>Tax report</h2>
     <div class="card" style="border:1px solid rgba(242,193,78,.4)"><div class="sub" style="margin:0">This page only organizes your numbers by the categories you picked. <b>Your accountant decides what is deductible</b> and how much.</div></div>
-    <div style="display:flex;flex-wrap:wrap;gap:6px;margin:10px 0">${st.biz.map((x) => `<a href="#" class="chip" data-trb="${x.id}" style="text-decoration:none;${x.id === ts.biz ? on : ""}">${esc(bizName(x.id))}</a>`).join("")}</div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin:10px 0">${ownBiz().map((x) => `<a href="#" class="chip" data-trb="${x.id}" style="text-decoration:none;${x.id === ts.biz ? on : ""}">${esc(bizName(x.id))}</a>`).join("")}</div>
     <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">${presets.map(([n, f, t]) => `<a href="#" class="chip" data-trp="${f}|${t}" style="text-decoration:none;${ts.from === f && ts.to === t ? on : ""}">${n}</a>`).join("")}
       <input type="date" id="trFrom" value="${ts.from}" style="width:auto;padding:4px;min-height:0"> to <input type="date" id="trTo" value="${ts.to}" style="width:auto;padding:4px;min-height:0"></div>
     <div class="tiles" style="margin-top:10px"><div class="tile"><div class="sub">Business costs</div><div class="tnum">${money(totExp)}</div></div>
@@ -2305,12 +2360,13 @@ async function editTaxCats(bizId) {
 }
 function openBusinesses() {
   const st = spendState;
-  const mine = st.biz.filter((b) => b.owner_id === me.id), theirs = st.biz.filter((b) => b.owner_id !== me.id);
+  const mine = st.biz.filter((b) => b.owner_id === me.id), theirs = st.biz.filter((b) => b.owner_id !== me.id && sameMoneyId(b.owner_id));
   $("tab-board").innerHTML = `<h2>My businesses</h2>
     <div class="sub">Each person keeps their own business(es). Mark a store or a single charge with the business it belongs to; each business gets its own tax totals, so nothing is lumped together.${st.ctx.partner ? ` You and ${esc(people[st.ctx.partner]?.display_name ?? "your partner")} can each pick the other's business for a charge (handy on joint accounts).` : ""}</div>
     ${mine.map((b) => `<div class="card"><div class="row"><div class="grow name">${esc(b.name)}</div><a href="#" class="hlink" data-bren="${b.id}">Rename</a></div>
       <div class="sub" style="margin:6px 0 0">Tax categories: ${(b.tax_cats || []).map(esc).join(", ")}</div>
-      <a href="#" class="hlink" data-btax="${b.id}">Add or rename a tax category</a> · <a href="#" class="hlink" data-bdel="${b.id}" style="color:var(--red)">Remove business</a></div>`).join("") || `<div class="card sub">No business yet.</div>`}
+      <a href="#" class="hlink" data-btax="${b.id}">Add or rename a tax category</a> · <a href="#" class="hlink" data-bdel="${b.id}" style="color:var(--red)">Remove business</a>
+      ${"family_receipts" in b ? `<div class="check" style="margin-top:10px"><input type="checkbox" data-bfam="${b.id}" ${b.family_receipts ? "checked" : ""}><label style="margin:0;color:var(--text)">Let the family file receipts here - they only see the name, and their receipts show up in your Receipts and Tax report</label></div>` : ""}</div>`).join("") || `<div class="card sub">No business yet.</div>`}
     <button class="btn" id="bizAdd">+ Add a business</button>
     ${theirs.length ? `<h3 style="margin-top:18px">${esc(people[st.ctx.partner]?.display_name ?? "Partner")}'s</h3>` + theirs.map((b) => `<div class="card"><div class="name">${esc(b.name)}</div></div>`).join("") : ""}
     ${st.biz.length ? `<button class="btn" id="bizTax">Tax report ›</button>` : ""}
@@ -2320,6 +2376,14 @@ function openBusinesses() {
   $("bizBack").addEventListener("click", drawSpending);
   $("bizTax")?.addEventListener("click", () => openTaxReport());
   $("bizAdd").addEventListener("click", async () => { if (await addBusiness()) openBusinesses(); });
+  tb.querySelectorAll("[data-bfam]").forEach((x) => x.addEventListener("change", async () => {
+    const b = st.biz.find((y) => y.id === x.dataset.bfam);
+    x.disabled = true;
+    const { error } = await db.from("businesses").update({ family_receipts: x.checked }).eq("id", b.id);
+    x.disabled = false;
+    if (error) { x.checked = !x.checked; return alert("Couldn't save: " + error.message); }
+    b.family_receipts = x.checked;
+  }));
   tb.querySelectorAll("[data-btax]").forEach((a) => a.addEventListener("click", async (e) => { e.preventDefault(); await editTaxCats(a.dataset.btax); openBusinesses(); }));
   tb.querySelectorAll("[data-bren]").forEach((a) => a.addEventListener("click", async (e) => {
     e.preventDefault();
@@ -2426,6 +2490,7 @@ async function openReceiptForm(rec, localUrl) {
     const { data } = await db.storage.from("receipts").createSignedUrl(rec.path, 3600);
     rcForm.img = data?.signedUrl || null;
   }
+  if (!sameMoneyId(rec.owner_id)) return drawFamilyReceipt();   // P94
   drawReceiptForm();
   window.scrollTo(0, 0);
 }
@@ -2449,8 +2514,10 @@ function drawReceiptForm() {
     <div class="row" style="gap:8px"><div class="grow"><label class="sub" style="display:block;margin-top:10px">Date on the receipt</label><input type="date" id="rfDate" value="${r.receipt_date || ""}"></div>
       <div class="grow"><label class="sub" style="display:block;margin-top:10px">Store</label><input id="rfStore" maxlength="120" value="${esc(r.store || "")}" placeholder="Meijer"></div></div>
     <label class="sub" style="display:block;margin-top:10px">Personal or business?</label>
-    <select id="rfUse">${useOptions(u)}</select>
+    <select id="rfUse">${useOptions(u, null, true)}</select>
     ${b ? `<select id="rfTax" style="margin-top:6px"><option value="">Tax category?</option>${(b.tax_cats || []).map((x) => `<option ${x === r.tax_category ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>` : ""}
+    ${b && !sameMoneyId(b.owner_id) ? `<div class="check" style="margin-top:10px"><input type="checkbox" id="rfBack" ${r.pay_back ? "checked" : ""}><label for="rfBack" style="margin:0;color:var(--text)">I paid with my own money - pay me back (${esc(people[b.owner_id]?.display_name ?? "the owner")} will see it)</label></div>
+      ${r.pay_back && r.paid_back_on ? `<div class="sub" style="margin:4px 0 0;color:var(--paid)">✓ Paid back ${esc(fmtDate(r.paid_back_on))}</div>` : ""}` : ""}
     <label class="sub" style="display:block;margin-top:10px">Note for your accountant (optional)</label><input id="rfNote" maxlength="300" value="${esc(r.note || "")}">
     <h3 style="margin-top:18px">Which bank charge is it?</h3>
     <div class="card" style="padding:4px 14px">
@@ -2468,6 +2535,7 @@ function drawReceiptForm() {
     r.total = $("rfTotal").value.trim() === "" ? null : (parseFloat($("rfTotal").value.replace(/[$,]/g, "")) || null);
     r.receipt_date = $("rfDate").value || null; r.store = $("rfStore").value.trim() || null; r.note = $("rfNote").value.trim() || null;
     if ($("rfTax")) r.tax_category = $("rfTax").value || null;
+    r.pay_back = $("rfBack") ? $("rfBack").checked : false;   // P95: only for someone else's (family) business
     const sel = document.querySelector('input[name="rcPick"]:checked'); f.pick = sel ? sel.value : f.pick;
   };
   keepReceiptForm = keep;
@@ -2498,6 +2566,45 @@ function drawReceiptForm() {
     if (err) { $("rfSave").disabled = false; return ($("rfErr").textContent = err); }
     openReceiptInbox(r.id);
   });
+}
+// P94: a receipt someone in the family filed to my business - I can set its tax category or take it off my business
+function drawFamilyReceipt() {
+  const r = rcForm.rec, b = spendState.biz.find((x) => x.id === r.business_id);
+  const who = esc(people[r.owner_id]?.display_name ?? "Someone in the family");
+  $("tab-board").innerHTML = `<h2>Receipt from ${who}</h2>
+    ${rcForm.img ? `<img src="${esc(rcForm.img)}" alt="receipt" style="width:100%;max-height:320px;object-fit:contain;border-radius:10px;background:#000">` : `<div class="card sub">📄 PDF receipt</div>`}
+    <div class="card"><div class="name">${esc(r.store || "Receipt")}${r.total ? " · " + money(r.total) : ""}</div>
+      <div class="sub" style="margin:4px 0 0">${r.receipt_date ? esc(fmtDate(r.receipt_date)) + " · " : ""}${r.status === "matched" ? "on " + who + "'s bank charge" : r.status === "cash" ? "paid cash / other" : "waiting for " + who + "'s bank"}</div>
+      ${r.note ? `<div class="sub" style="margin:4px 0 0">${esc(r.note)}</div>` : ""}
+      <div class="sub" style="margin:6px 0 0">${who} added this for <b>${esc(b?.name || "your business")}</b>. Only ${who} can change the amount, date or photo.</div></div>
+    ${r.pay_back ? `<div class="card row" style="margin-top:10px;${r.paid_back_on ? "" : "border:1px solid rgba(242,193,78,.5)"}"><div style="font-size:24px">💵</div>
+      <div class="grow"><div style="font-weight:700">${r.paid_back_on ? `Paid back ${esc(fmtDate(r.paid_back_on))}` : `Pay ${who} back ${r.total ? money(r.total) : ""}`}</div>
+      <div class="sub" style="margin:0">${who} paid for this with their own money.</div></div>
+      <button class="stitchbtn" id="frPaid">${r.paid_back_on ? "Undo" : "Mark paid back"}</button></div>` : ""}
+    ${b ? `<label class="sub" style="display:block;margin-top:10px">Tax category</label>
+      <select id="frTax"><option value="">Not sorted yet</option>${(b.tax_cats || []).map((x) => `<option ${x === r.tax_category ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>
+      <button class="btn" id="frSave">Save the category</button>` : ""}
+    <button class="btn ghost" id="frOff">Not for my business - take it off</button>
+    <button class="btn ghost" id="frList">All receipts</button><div class="err" id="frErr"></div>`;
+  window.scrollTo(0, 0);
+  const fix = async (tax, remove) => {
+    const { error } = await db.rpc("business_receipt_fix", { p_receipt: r.id, p_tax: tax, p_remove: remove });
+    if (error) return ($("frErr").textContent = "Couldn't save: " + error.message);
+    const g = spendState.ctx?.tags?.[r.account_id + "|" + r.tx_id];
+    if (remove) { if (g && g.business_id === r.business_id) Object.assign(g, { kind: null, business_id: null, tax_category: null }); openReceiptInbox(); }
+    else { r.tax_category = tax || null; if (g && g.business_id === r.business_id) g.tax_category = tax || null; openReceiptInbox(r.id); }
+  };
+  $("frSave")?.addEventListener("click", () => fix($("frTax").value, false));
+  $("frPaid")?.addEventListener("click", async () => {   // P95
+    const paid = !r.paid_back_on;
+    $("frPaid").disabled = true;
+    const { error } = await db.rpc("business_receipt_paid_back", { p_receipt: r.id, p_paid: paid });
+    if (error) { $("frPaid").disabled = false; return ($("frErr").textContent = "Couldn't save: " + error.message); }
+    r.paid_back_on = paid ? localISO(new Date()) : null;
+    drawFamilyReceipt();
+  });
+  $("frOff").addEventListener("click", () => { if (confirm(`Take this receipt off ${b?.name || "your business"}? It stays ${who}'s receipt.`)) fix(null, true); });
+  $("frList").addEventListener("click", () => openReceiptInbox());
 }
 // take the photo off the charge it was attached to (before re-filing or deleting)
 async function detachReceipt(r) {
@@ -2549,8 +2656,9 @@ async function saveReceipt(r, pick) {
   }
   const fields = { store: r.store, total: r.total, receipt_date: r.receipt_date, kind: r.kind || null, business_id: r.business_id || null,
     tax_category: r.tax_category || null, note: r.note, status, account_id, tx_id };
-  let { error } = await db.from("receipt_inbox").update({ ...fields, not_tx: [...not] }).eq("id", r.id);
-  if (error && /not_tx/.test(error.message)) ({ error } = await db.from("receipt_inbox").update(fields).eq("id", r.id));   // database v44 not run yet
+  const famBiz = r.kind === "business" && r.business_id && !sameMoneyId(st.biz.find((x) => x.id === r.business_id)?.owner_id);
+  let { error } = await db.from("receipt_inbox").update({ ...fields, not_tx: [...not], pay_back: !!(r.pay_back && famBiz) }).eq("id", r.id);
+  if (error && /not_tx|pay_back/.test(error.message)) ({ error } = await db.from("receipt_inbox").update(fields).eq("id", r.id));   // database v44/v46 not run yet
   if (error) return "Couldn't save: " + error.message;
   Object.assign(r, { status, account_id, tx_id, not_tx: [...not] });
   return null;
@@ -2563,7 +2671,8 @@ async function openReceiptInbox(justSaved) {
   const { data, error } = await db.from("receipt_inbox").select("*").order("created_at", { ascending: false }).limit(200);
   if (error) { $("tab-board").innerHTML = `<h2>Receipts</h2><div class="err">${esc(error.message)}</div>`; return; }
   const st = spendState; st.inbox = data || [];
-  const waiting = st.inbox.filter((r) => r.status === "waiting"), filed = st.inbox.filter((r) => r.status !== "waiting").slice(0, 30);
+  const minesR = st.inbox.filter((r) => sameMoneyId(r.owner_id)), famR = st.inbox.filter((r) => !sameMoneyId(r.owner_id));   // P94
+  const waiting = minesR.filter((r) => r.status === "waiting"), filed = minesR.filter((r) => r.status !== "waiting").slice(0, 30);
   const { data: urls } = st.inbox.length ? await db.storage.from("receipts").createSignedUrls(st.inbox.filter((r) => !/\.pdf$/i.test(r.path)).map((r) => r.path), 3600) : { data: [] };
   const url = Object.fromEntries((urls || []).map((u) => [u.path, u.signedUrl]));
   const thumb = (r) => url[r.path] ? `<img src="${esc(url[r.path])}" alt="" style="width:48px;height:60px;object-fit:cover;border-radius:6px;background:#000">` : `<div style="width:48px;height:60px;border-radius:6px;background:rgba(255,255,255,.08);display:flex;align-items:center;justify-content:center">📄</div>`;
@@ -2577,7 +2686,12 @@ async function openReceiptInbox(justSaved) {
     <h3>Waiting for the bank (${waiting.length})</h3>
     ${waiting.map((r) => { const m = found(r); return row(r, m.length ? `<div style="margin-top:6px"><button class="btn" data-rimatch="${r.id}" data-tx="${esc(m[0].account_id + "|" + m[0].id)}" style="padding:6px 10px;min-height:0;font-size:13px;width:auto">✓ Found it: ${esc(m[0].payee || m[0].description || "")} ${fmtDate(localISO(new Date(m[0].posted)))} - attach</button></div>` : `<div class="sub" style="margin:2px 0 0">${r.total ? "No matching bank charge yet" : "Add the total so the app can find the bank charge"}</div>`); }).join("") || `<div class="card sub">None - every receipt is filed.</div>`}
     <h3 style="margin-top:16px">Filed</h3>
-    ${filed.map((r) => row(r, `<div class="sub" style="margin:2px 0 0">${r.status === "cash" ? "Cash / other" : "✓ on the bank charge"}</div>`)).join("") || `<div class="card sub">Nothing filed yet.</div>`}
+    ${filed.map((r) => row(r, `<div class="sub" style="margin:2px 0 0">${r.status === "cash" ? "Cash / other" : "✓ on the bank charge"}${r.pay_back ? (r.paid_back_on ? " · ✓ paid back" : " · waiting to be paid back") : ""}</div>`)).join("") || `<div class="card sub">Nothing filed yet.</div>`}
+    ${famR.length ? `<h3 style="margin-top:16px">From the family, for my business (${famR.length})</h3>` + (() => {
+      const owe = {};   // P95: still to pay back, per person
+      famR.filter((r) => r.pay_back && !r.paid_back_on).forEach((r) => { owe[r.owner_id] = (owe[r.owner_id] || 0) + Number(r.total || 0); });
+      return Object.entries(owe).map(([id, amt]) => `<div class="card row" style="padding:10px 14px;border:1px solid rgba(242,193,78,.5)"><div style="font-size:22px">💵</div><div class="grow"><b>Pay ${esc(people[id]?.display_name ?? "family")} back ${money(amt)}</b><div class="sub" style="margin:0">Open each receipt to mark it paid back</div></div></div>`).join("");
+    })() + famR.map((r) => row(r, `<div class="sub" style="margin:2px 0 0">${r.status === "cash" ? "Cash / other" : r.status === "matched" ? "✓ on their bank charge" : "Waiting for their bank"}${r.tax_category ? " · " + esc(r.tax_category) : " · tap to pick a tax category"}${r.pay_back ? (r.paid_back_on ? " · ✓ paid back" : ` · <b style="color:#F2C14E">pay back ${money(r.total)}</b>`) : ""}</div>`)).join("") : ""}
     <div class="sub">Tap the 🧾 button at the bottom any time to add one. Receipts are private (you${st.ctx.partner ? " and " + esc(people[st.ctx.partner]?.display_name ?? "your partner") : ""}).</div>
     <button class="btn ghost" id="riBack">Home</button><div class="err" id="riErr"></div>`;
   window.scrollTo(0, 0);
@@ -2601,7 +2715,7 @@ async function openReceiptInbox(justSaved) {
 async function fillReceiptNudge() {
   const el = $("rcNudge");
   if (!el) return;
-  const { data } = await db.from("receipt_inbox").select("id,total").eq("status", "waiting").limit(50);
+  const { data } = await db.from("receipt_inbox").select("id,total").eq("status", "waiting").in("owner_id", [me.id, member?.linked_with].filter(Boolean)).limit(50);
   if (!data?.length || !$("rcNudge")) return;
   $("rcNudge").innerHTML = `<div class="card row" id="rcNudgeCard" style="cursor:pointer;margin-top:14px;padding:12px 14px">
       <div style="width:46px;height:46px;border-radius:23px;background:rgba(127,168,249,.15);display:flex;align-items:center;justify-content:center;font-size:22px">🧾</div>
@@ -2610,12 +2724,19 @@ async function fillReceiptNudge() {
   $("rcNudgeCard").addEventListener("click", () => openReceiptInbox());
 }
 // P44: all my visible accounts on one page; tap one for its transactions
-function openBankList(data) {
-  $("tab-board").innerHTML = `<h2 class="row" style="justify-content:space-between">Bank accounts <a href="#" id="blSpend" class="hlink">Spending ›</a></h2>` +
-    data.map((a) => `<div class="card row" data-acct2="${esc(a.id)}" style="cursor:pointer">
+// P91: my own accounts (mine or joint with me) up front; the rest of the family's behind a button
+const myAcct = (a) => a.owner_id === me.id || a.co_owner_id === me.id;
+function openBankList(data, showFamily = false) {
+  const row = (a) => `<div class="card row" data-acct2="${esc(a.id)}" style="cursor:pointer">
       <div class="grow"><div class="name">${esc(acctLabel(a))}</div>
       <div class="sub" style="margin:0">${a.co_owner_id ? esc([people[a.owner_id]?.display_name, people[a.co_owner_id]?.display_name].filter(Boolean).join(" & ")) + " · joint · " : a.owner_id && a.owner_id !== me.id ? esc(people[a.owner_id]?.display_name ?? "") + " · " : ""}${a.balance_date ? "as of " + esc(agoText(a.balance_date)) : ""}</div></div>
-      <div class="amt" style="${Number(a.balance) < 0 ? "color:var(--red)" : ""}">${money(a.balance)}</div></div>`).join("") +
+      <div class="amt" style="${Number(a.balance) < 0 ? "color:var(--red)" : ""}">${money(a.balance)}</div></div>`;
+  const mine = data.filter(myAcct), fam = data.filter((a) => !myAcct(a));
+  $("tab-board").innerHTML = `<h2 class="row" style="justify-content:space-between">My accounts <a href="#" id="blSpend" class="hlink">Spending ›</a></h2>` +
+    (mine.length ? mine.map(row).join("") : `<div class="card sub">No accounts of your own linked. Tap your photo › Banking to link one.</div>`) +
+    (fam.length ? `<details class="drawer" ${showFamily ? "open" : ""} style="margin-top:16px"><summary><div class="dicon">👪</div><div class="grow"><div class="dtitle">Family's accounts</div>
+      <div class="sub" style="margin:0">${fam.length} account${fam.length === 1 ? "" : "s"} shared with you</div></div><span class="chev">›</span></summary>
+      <div class="dbody">${fam.map(row).join("")}</div></details>` : "") +
     `<button class="btn ghost" data-back="1">Back</button>`;
   window.scrollTo(0, 0);
   $("tab-board").querySelector("[data-back]").addEventListener("click", loadBoard);
@@ -2855,8 +2976,8 @@ async function loadBills() {
   const prOk = (b) => billPrFilter === "all" || (b.priority || "need") === billPrFilter;
   let html = `<div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:4px">${[["all", "All"], ["must", "Must have"], ["need", "Need"], ["want", "Want"]].map(([k, t]) =>
     `<button type="button" class="chip" data-prf="${k}" style="border:0;min-height:32px;${billPrFilter === k ? "background:var(--accent);color:#04121f" : ""}">${t}</button>`).join("")}</div>`;
-  html += `<h2>Household bills</h2>`;
-  if (canManage()) html += `<button class="btn" id="newBill" style="margin:0 0 12px">+ Add a household bill</button>`;
+  // P90: my own bills first; the household bills are tucked into a leather pocket below that opens when tapped
+  let hh = canManage() ? `<button class="btn" id="newBill" style="margin:0 0 12px">+ Add a household bill</button>` : "";
   const rows = (bills.data || []).filter(prOk);
   // unpaid bills whose due date has passed (any month) go in their own group at the top
   const pastDue = rows.filter((b) => !b.paid && daysUntil(b.due_date) < 0);
@@ -2938,9 +3059,9 @@ async function loadBills() {
   multi.forEach((g) => { const first = g.reduce((a, b) => (a.due_date < b.due_date ? a : b)); entries.push({ due: first.due_date, late: daysUntil(first.due_date) < 0, html: () => groupRow(g) }); });
   entries.sort((a, b) => a.due.localeCompare(b.due));
   const lateE = entries.filter((e) => e.late), nowE = entries.filter((e) => !e.late);
-  if (lateE.length) html += `<h2 class="late">Past due</h2>` + lateE.map((e) => e.html()).join("") + `<h2>This month &amp; coming up</h2>`;
-  html += nowE.length ? nowE.map((e) => e.html()).join("") : `<div class="card sub">No household bills this month yet.</div>`;
-  html += `<p class="sub center">Tap a bill for details · double-tap to open it.</p>`;
+  if (lateE.length) hh += `<h2 class="late">Past due</h2>` + lateE.map((e) => e.html()).join("") + `<h2>This month &amp; coming up</h2>`;
+  hh += nowE.length ? nowE.map((e) => e.html()).join("") : `<div class="card sub">No household bills this month yet.</div>`;
+  hh += `<p class="sub center">Tap a bill for details · double-tap to open it.</p>`;
 
   // ---- my own bills (P11) ----
   const myRows = (mine.data || []).filter(prOk);
@@ -2979,6 +3100,21 @@ async function loadBills() {
   myMulti.forEach((g) => myEntries.push({ due: g.reduce((a, b) => (a.due_date < b.due_date ? a : b)).due_date, html: () => myGroup(g) }));
   myEntries.sort((a, b) => String(a.due).localeCompare(String(b.due)));
   html += myEntries.length ? myEntries.map((e) => e.html()).join("") : `<div class="card sub">No personal bills yet. Add things only you pay (phone, car, card…).</div>`;
+  {
+    const unpaidH = rows.filter((b) => !b.paid), owedH = unpaidH.reduce((t, b) => t + Number(b.amount || 0), 0);
+    // P92: the tops of a few bills peek out of the pocket, side by side (late + soonest first, one per bill name)
+    const seenP = new Set(), peekB = [];
+    [...unpaidH].sort((a, b) => String(a.due_date).localeCompare(String(b.due_date))).concat(rows.filter((b) => b.paid))
+      .forEach((b) => { if (peekB.length < 4 && !seenP.has(nameKey(b))) { seenP.add(nameKey(b)); peekB.push(b); } });
+    const peekCol = (b) => { const d = daysUntil(b.due_date); return b.paid ? "#3F6B46" : d < 0 ? "#C62828" : b.autopay ? "#8A8475" : d <= 3 ? "#D08A00" : "#2F5FC4"; };
+    const peek = peekB.length ? `<div class="hppeek">${peekB.map((b, i) => `<div class="pk" style="border-top-color:${peekCol(b)};margin-bottom:${[0, 7, 2, 9][i]}px">
+        <div class="pkn">${esc(b.name)}</div><div class="pka">${money(b.amount)}</div></div>`).join("")}</div>` : "";
+    html += `<details class="hpocket" id="hhPocket" ${billPocketOpen ? "open" : ""}><summary>${peek}<div class="hpfront">
+      <div class="row"><div class="grow"><div style="font-weight:700;font-size:17px">Household bills</div>
+        <div class="sub" style="margin:0">${rows.length} bill${rows.length === 1 ? "" : "s"}${unpaidH.length ? ` · ${money(owedH)} still to pay` : " · all paid ✓"}${pastDue.length ? ` · <span class="late" style="font-weight:700">${pastDue.length} late</span>` : ""}</div></div>
+        <span class="chev">›</span></div>
+      <div class="sub hptap">Tap to pull them out</div></div></summary><div class="hpbody">${hh}</div></details>`;
+  }
   // P30: help sent to me for someone else's bill (I'm that bill's administrator)
   const toMe = (helps.data || []).filter((p) => p.to_member === me.id && p.bills?.owner_id !== me.id && p.from_member !== me.id);
   if (toMe.length) html += `<h2>Payments sent to you</h2>` + toMe.map((p) =>
@@ -2986,6 +3122,7 @@ async function loadBills() {
 
   if (member?.role === "admin" && sample.count) html += `<button class="btn ghost" id="clearSample" style="margin-top:20px">Remove the sample data (${sample.count} sample bills)</button>`;
   $("billsList").innerHTML = html;
+  $("hhPocket")?.addEventListener("toggle", (e) => { billPocketOpen = e.target.open; });
   $("newBill")?.addEventListener("click", () => openEditor({}, []));
   $("newMine").addEventListener("click", () => openEditor({ owner_id: me.id, show_on_board: true }, []));
   // P46: one tap = show/hide details, double tap = open the bill
